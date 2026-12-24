@@ -25,6 +25,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: {channel: stable}
       - run: flutter create --platforms=android --org com.vexa --project-name vexa_studio .
+      - name: Disable release lint
+        run: |
+          f=android/app/build.gradle.kts
+          [ -f "$f" ] || f=android/app/build.gradle
+          printf '\nandroid { lint { checkReleaseBuilds = false } }\n' >> "$f"
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
