@@ -197,9 +197,11 @@ class _EditorState extends State<EditorScreen> {
         ),
       );
 
-  Widget _action(IconData icon, String label, VoidCallback? onTap) =>
-      FilledButton.tonalIcon(
-          onPressed: onTap, icon: Icon(icon), label: Text(label));
+  Widget _clipTool(IconData icon, String label, VoidCallback? onTap) =>
+      TextButton.icon(
+          onPressed: onTap,
+          icon: Icon(icon, size: 18),
+          label: Text(label, style: const TextStyle(fontSize: 11)));
 
   void _delete() {
     _edit([...clips]..removeAt(selected));
@@ -219,11 +221,38 @@ class _EditorState extends State<EditorScreen> {
       Text('مقطع ${selected + 1} من ${clips.length}: '
           '${(current.length / 1000).toStringAsFixed(1)} ث'),
       const SizedBox(height: 6),
-      _action(Icons.content_cut, 'تقسيم هنا',
-          () => _edit(splitClip(clips, selected, position))),
-      _action(Icons.delete_outline, 'حذف المقطع',
-          clips.length < 2 ? null : _delete),
+      GridView.count(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        crossAxisCount: 3,
+        childAspectRatio: 2,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
+        children: [
+          for (final e in ratios.entries) _ratioTile(e.key, e.value),
+          InkWell(
+            onTap: () async {
+              final value = await askCustomRatio(context);
+              if (value != null && mounted) _setRatio(value);
+            },
+            child: const Center(child: Text('مخصص…')),
+          ),
+        ],
+      ),
     ]);
+  }
+
+  void _duplicate() {
+    _edit([...clips]..insert(selected + 1, current));
+    _select(selected + 1);
+  }
+
+  void _move(int step) {
+    final next = [...clips];
+    final clip = next.removeAt(selected);
+    next.insert(selected + step, clip);
+    _edit(next);
+    _select(selected + step);
   }
 
   Widget _topBar() => Row(children: [
@@ -348,7 +377,6 @@ class _EditorState extends State<EditorScreen> {
                             child: Column(children: [
                               _button(Icons.content_cut, 'تقسيم',
                                   () => _edit(splitClip(clips, selected, position))),
-                              RatioMenu(onSelected: _setRatio),
                               _button(Icons.delete_outline, 'حذف',
                                   clips.length < 2 ? null : _delete),
                             ]),
@@ -369,12 +397,18 @@ class _EditorState extends State<EditorScreen> {
                         Row(
                             mainAxisAlignment: MainAxisAlignment.spaceAround,
                             children: [
-                              _tool(0, Icons.content_cut, 'القص'),
+                              _tool(0, Icons.aspect_ratio, 'المقاسات'),
                               _tool(1, Icons.speed, 'السرعة'),
                               _tool(2, Icons.opacity, 'الشفافية'),
                             ]),
                         const SizedBox(height: 6),
-                        SizedBox(height: 80, child: screen),
+                        Center(
+                          child: Container(
+                              width: 200,
+                              height: 112,
+                              color: Colors.black,
+                              child: screen),
+                        ),
                         const SizedBox(height: 6),
                         _panel(),
                       ]),
@@ -415,18 +449,17 @@ class _EditorState extends State<EditorScreen> {
                   SizedBox(
                     width: 230,
                     child: _card(GridView.count(
-                      crossAxisCount: 3,
-                      childAspectRatio: 2.1,
-                      mainAxisSpacing: 4,
-                      crossAxisSpacing: 4,
+                      crossAxisCount: 2,
+                      childAspectRatio: 2.8,
                       padding: const EdgeInsets.all(4),
                       children: [
-                        _ratioTile('الأصلي', 0),
-                        _ratioTile('9:16', 9 / 16),
-                        _ratioTile('16:9', 16 / 9),
-                        _ratioTile('1:1', 1),
-                        _ratioTile('4:5', 4 / 5),
-                        _ratioTile('4:3', 4 / 3),
+                        _clipTool(Icons.copy, 'تكرار', _duplicate),
+                        _clipTool(Icons.restart_alt, 'سرعة عادية',
+                            () => _edit([...clips]..[selected] = current.copy(speed: 1))),
+                        _clipTool(Icons.arrow_back, 'نقل لليسار',
+                            selected > 0 ? () => _move(-1) : null),
+                        _clipTool(Icons.arrow_forward, 'نقل لليمين',
+                            selected < clips.length - 1 ? () => _move(1) : null),
                       ],
                     )),
                   ),
