@@ -182,7 +182,7 @@ class _EditorState extends State<EditorScreen> {
         onTap: () => setState(() => tool = i),
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          width: 64,
+          width: 52,
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
@@ -192,7 +192,7 @@ class _EditorState extends State<EditorScreen> {
           ),
           child: Column(children: [
             Icon(icon, size: 20),
-            Text(label, style: const TextStyle(fontSize: 11)),
+            Text(label, style: const TextStyle(fontSize: 10)),
           ]),
         ),
       );
@@ -203,12 +203,57 @@ class _EditorState extends State<EditorScreen> {
           icon: Icon(icon, size: 18),
           label: Text(label, style: const TextStyle(fontSize: 11)));
 
+  void _soon(String name) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text('$name: قيد التطوير، لم تُنفَّذ بعد')));
+
+  /// Placeholder for a tool that is laid out but not implemented yet.
+  Widget _later(IconData icon, String name, {bool label = true}) => InkWell(
+        onTap: () => _soon(name),
+        child: Opacity(
+          opacity: 0.45,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 20),
+              if (label) Text(name, style: const TextStyle(fontSize: 9)),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _track(IconData icon, String name, Color color) => InkWell(
+        onTap: () => _soon('مسار $name'),
+        child: Container(
+          height: 18,
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          color: color.withAlpha(60),
+          child: Row(children: [
+            Icon(icon, size: 13),
+            const SizedBox(width: 6),
+            Text('$name (قريباً)', style: const TextStyle(fontSize: 10)),
+          ]),
+        ),
+      );
+
   void _delete() {
     _edit([...clips]..removeAt(selected));
     _select(selected);
   }
 
   Widget _panel() {
+    if (tool == 3) {
+      return Wrap(alignment: WrapAlignment.center, children: [
+        _clipTool(Icons.copy, 'تكرار', _duplicate),
+        _clipTool(Icons.restart_alt, 'سرعة عادية',
+            () => _edit([...clips]..[selected] = current.copy(speed: 1))),
+        _clipTool(Icons.arrow_back, 'نقل لليسار',
+            selected > 0 ? () => _move(-1) : null),
+        _clipTool(Icons.arrow_forward, 'نقل لليمين',
+            selected < clips.length - 1 ? () => _move(1) : null),
+      ]);
+    }
     if (tool == 1) {
       return _slider('السرعة', current.speed, 0.25, 2,
           (v) => current.copy(speed: v));
@@ -269,6 +314,9 @@ class _EditorState extends State<EditorScreen> {
         _button(Icons.redo, 'إعادة',
             redo.isEmpty ? null : () => _history(redo, undo)),
         const Spacer(),
+        _later(Icons.zoom_in, '100%'),
+        _later(Icons.workspace_premium, 'Pro'),
+        _later(Icons.settings, 'الإعدادات', label: false),
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: violet),
           icon: const Icon(Icons.send, size: 18),
@@ -319,6 +367,7 @@ class _EditorState extends State<EditorScreen> {
         }
       }),
       _button(Icons.skip_next, 'إطار للأمام', () => _seek(position + 33)),
+      _later(Icons.fullscreen, 'ملء الشاشة', label: false),
       Text('${clock(_time())} / ${clock(total)}',
           textDirection: TextDirection.ltr,
           style: const TextStyle(color: cyan)),
@@ -367,6 +416,16 @@ class _EditorState extends State<EditorScreen> {
                             icon: const Icon(Icons.home),
                             onPressed: () => Navigator.pop(context)),
                         const Text('المشاريع', style: TextStyle(fontSize: 10)),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(children: [
+                              _later(Icons.movie_filter, 'قوالب جاهزة'),
+                              _later(Icons.star, 'مكتبة العناصر'),
+                              _later(Icons.view_in_ar, 'أدوات AI'),
+                              _later(Icons.cloud_upload, 'السحابة'),
+                            ]),
+                          ),
+                        ),
                       ])),
                   Expanded(
                     child: Column(children: [
@@ -375,6 +434,10 @@ class _EditorState extends State<EditorScreen> {
                         child: Row(children: [
                           _card(SingleChildScrollView(
                             child: Column(children: [
+                              _later(Icons.open_with, 'تحريك', label: false),
+                              _later(Icons.rotate_right, 'تدوير', label: false),
+                              _button(Icons.crop, 'المقاسات',
+                                  () => setState(() => tool = 0)),
                               _button(Icons.content_cut, 'تقسيم',
                                   () => _edit(splitClip(clips, selected, position))),
                               _button(Icons.delete_outline, 'حذف',
@@ -394,13 +457,16 @@ class _EditorState extends State<EditorScreen> {
                       child: ListView(padding: const EdgeInsets.all(6), children: [
                         const Text('خصائص العنصر المحدد',
                             style: TextStyle(fontWeight: FontWeight.bold)),
-                        Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _tool(0, Icons.aspect_ratio, 'المقاسات'),
-                              _tool(1, Icons.speed, 'السرعة'),
-                              _tool(2, Icons.opacity, 'الشفافية'),
-                            ]),
+                        Wrap(alignment: WrapAlignment.spaceAround, children: [
+                          _tool(0, Icons.aspect_ratio, 'المقاسات'),
+                          _tool(1, Icons.speed, 'السرعة'),
+                          _tool(2, Icons.opacity, 'الشفافية'),
+                          _tool(3, Icons.layers, 'المقطع'),
+                          _later(Icons.directions_run, 'الحركة'),
+                          _later(Icons.palette, 'اللون'),
+                          _later(Icons.auto_awesome, 'التأثيرات'),
+                          _later(Icons.volume_up, 'الصوت'),
+                        ]),
                         const SizedBox(height: 6),
                         Center(
                           child: Container(
@@ -411,13 +477,16 @@ class _EditorState extends State<EditorScreen> {
                         ),
                         const SizedBox(height: 6),
                         _panel(),
+                        _later(Icons.timeline, 'مسار الحركة'),
+                        _later(Icons.tune, 'الانحراف'),
+                        _later(Icons.diamond_outlined, 'إضافة مفتاح حركة'),
                       ]),
                     )),
                   ),
                 ]),
               ),
               SizedBox(
-                height: 88,
+                height: 122,
                 child: Row(children: [
                   const SizedBox(
                     width: 56,
@@ -429,7 +498,8 @@ class _EditorState extends State<EditorScreen> {
                         ]),
                   ),
                   Expanded(
-                    child: Timeline(
+                    child: Column(children: [
+                    Timeline(
                       video: widget.video,
                       duration: v.duration.inMilliseconds,
                       clips: clips,
@@ -445,21 +515,24 @@ class _EditorState extends State<EditorScreen> {
                       onTrim: _trim,
                       onTrimEnd: _save,
                     ),
+                    _track(Icons.title, 'النص', Colors.orange),
+                    _track(Icons.star, 'المؤثرات', Colors.green),
+                    _track(Icons.music_note, 'الصوت', Colors.blue),
+                    ]),
                   ),
                   SizedBox(
                     width: 230,
                     child: _card(GridView.count(
-                      crossAxisCount: 2,
-                      childAspectRatio: 2.8,
-                      padding: const EdgeInsets.all(4),
+                      crossAxisCount: 3,
+                      childAspectRatio: 1.5,
+                      padding: const EdgeInsets.all(2),
                       children: [
-                        _clipTool(Icons.copy, 'تكرار', _duplicate),
-                        _clipTool(Icons.restart_alt, 'سرعة عادية',
-                            () => _edit([...clips]..[selected] = current.copy(speed: 1))),
-                        _clipTool(Icons.arrow_back, 'نقل لليسار',
-                            selected > 0 ? () => _move(-1) : null),
-                        _clipTool(Icons.arrow_forward, 'نقل لليمين',
-                            selected < clips.length - 1 ? () => _move(1) : null),
+                        _later(Icons.blur_circular, 'توهج'),
+                        _later(Icons.blur_on, 'ضبابية'),
+                        _later(Icons.wb_sunny, 'إضاءة'),
+                        _later(Icons.view_in_ar, '3D'),
+                        _later(Icons.zoom_out_map, 'زوم ديناميكي'),
+                        _later(Icons.swap_horiz, 'انتقال سلس'),
                       ],
                     )),
                   ),

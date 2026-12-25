@@ -85,7 +85,7 @@ class _TimelineState extends State<Timeline> {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: 72,
+        height: 56,
         child: LayoutBuilder(builder: (_, box) {
           final centre = box.maxWidth / 2;
           final origin = centre - _px(widget.time);
