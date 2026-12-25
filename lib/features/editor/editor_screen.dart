@@ -318,8 +318,8 @@ class _EditorState extends State<EditorScreen> {
         _button(Icons.redo, 'إعادة',
             redo.isEmpty ? null : () => _history(redo, undo)),
         const Spacer(),
-        _later(Icons.zoom_in, '100%'),
-        _later(Icons.workspace_premium, 'Pro'),
+        _later(Icons.zoom_in, '100%', label: false),
+        _later(Icons.workspace_premium, 'Pro', label: false),
         _later(Icons.settings, 'الإعدادات', label: false),
         FilledButton.icon(
           style: FilledButton.styleFrom(backgroundColor: violet),
@@ -369,6 +369,7 @@ class _EditorState extends State<EditorScreen> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
             children: [
+              TextButton(onPressed: _allRatios, child: const Text('الكل')),
               for (final e in ratios.entries)
                 Padding(
                   padding: const EdgeInsets.all(2),
@@ -392,7 +393,7 @@ class _EditorState extends State<EditorScreen> {
         '${(ms ~/ 60000).toString().padLeft(2, '0')}:'
         '${(ms ~/ 1000 % 60).toString().padLeft(2, '0')}';
     final total = clips.fold<int>(0, (sum, c) => sum + c.length);
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+    return Column(mainAxisAlignment: MainAxisAlignment.center, children: [
       _button(Icons.skip_previous, 'إطار للخلف', () => _seek(position - 33)),
       _button(v.isPlaying ? Icons.pause_circle : Icons.play_circle, 'تشغيل', () {
         if (v.isPlaying) {
@@ -404,11 +405,39 @@ class _EditorState extends State<EditorScreen> {
       }),
       _button(Icons.skip_next, 'إطار للأمام', () => _seek(position + 33)),
       _later(Icons.fullscreen, 'ملء الشاشة', label: false),
-      Text('${clock(_time())} / ${clock(total)}',
+      Text('${clock(_time())}\n${clock(total)}',
+          textAlign: TextAlign.center,
           textDirection: TextDirection.ltr,
-          style: const TextStyle(color: cyan)),
+          style: const TextStyle(color: cyan, fontSize: 11)),
     ]);
   }
+
+  Future<void> _allRatios() => showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          scrollable: true,
+          title: const Text('كل المقاسات'),
+          content: Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final e in ratios.entries)
+              ChoiceChip(
+                label: Text(e.key, textDirection: TextDirection.ltr),
+                selected: Store.ratio == e.value,
+                onSelected: (_) {
+                  _setRatio(e.value);
+                  Navigator.pop(c);
+                },
+              ),
+            ActionChip(
+              label: const Text('مخصص…'),
+              onPressed: () async {
+                Navigator.pop(c);
+                final value = await askCustomRatio(context);
+                if (value != null && mounted) _setRatio(value);
+              },
+            ),
+          ]),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -478,9 +507,9 @@ class _EditorState extends State<EditorScreen> {
                             ]),
                           )),
                           Expanded(child: InteractiveViewer(child: framed)),
+                          SingleChildScrollView(child: _transport(v)),
                         ]),
                       ),
-                      _transport(v),
                     ]),
                   ),
                   SizedBox(
@@ -518,7 +547,7 @@ class _EditorState extends State<EditorScreen> {
                 ]),
               ),
               SizedBox(
-                height: 104,
+                height: 74,
                 child: Row(children: [
                   const SizedBox(
                     width: 56,
@@ -547,16 +576,18 @@ class _EditorState extends State<EditorScreen> {
                       onTrim: _trim,
                       onTrimEnd: _save,
                     ),
-                    _track(Icons.title, 'النص', Colors.orange),
-                    _track(Icons.star, 'المؤثرات', Colors.green),
-                    _track(Icons.music_note, 'الصوت', Colors.blue),
+                    Row(children: [
+                      Expanded(child: _track(Icons.title, 'النص', Colors.orange)),
+                      Expanded(child: _track(Icons.star, 'المؤثرات', Colors.green)),
+                      Expanded(child: _track(Icons.music_note, 'الصوت', Colors.blue)),
+                    ]),
                     ]),
                   ),
                   SizedBox(
                     width: 224,
                     child: _card(GridView.count(
                       crossAxisCount: 3,
-                      childAspectRatio: 1.6,
+                      childAspectRatio: 1.7,
                       padding: const EdgeInsets.all(2),
                       children: [
                         _later(Icons.blur_circular, 'توهج'),
