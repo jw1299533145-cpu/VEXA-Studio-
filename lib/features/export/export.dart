@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_video_editor/pro_video_editor.dart';
 import '../../core/store.dart';
 import '../../models/project.dart';
+import 'export_sheet.dart';
 
 /// Centre crop matching the preview, with even dimensions for the encoder.
 ExportTransform? cropFor(Size source, double ratio) {
@@ -27,6 +29,24 @@ ExportTransform? cropFor(Size source, double ratio) {
 /// Renders the timeline to MP4 (cuts and speed) and saves it to the gallery.
 Future<void> exportVideo(
     BuildContext context, String video, List<Clip> clips, Size size) async {
+  final crop = cropFor(size, Store.ratio);
+  final w = crop?.width ?? size.width.round();
+  final h = crop?.height ?? size.height.round();
+  final seconds =
+      clips.fold<double>(0, (sum, c) => sum + c.length / c.speed) / 1000;
+  final choice = await askQuality(context, min(w, h), seconds);
+  if (choice == null || !context.mounted) return;
+  final scale = choice.shortSide == 0 ? null : choice.shortSide / min(w, h);
+  final transform = crop == null && scale == null
+      ? null
+      : ExportTransform(
+          x: crop?.x,
+          y: crop?.y,
+          width: crop?.width,
+          height: crop?.height,
+          scaleX: scale,
+          scaleY: scale,
+        );
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
   showDialog<void>(
@@ -48,7 +68,8 @@ Future<void> exportVideo(
     final dir = await getTemporaryDirectory();
     final out = '${dir.path}/vexa_${DateTime.now().millisecondsSinceEpoch}.mp4';
     final data = VideoRenderData(
-      transform: cropFor(size, Store.ratio),
+      transform: transform,
+      bitrate: choice.bitrate,
       videoSegments: [
         for (final c in clips)
           VideoSegment(

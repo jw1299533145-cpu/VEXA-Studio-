@@ -9,7 +9,8 @@ import '../export/export.dart';
 import 'ratio_menu.dart';
 import '../timeline/timeline.dart';
 
-const panel = Color(0xFF15172A);
+const panel = Color(0xFF14152B);
+const violet = Color(0xFF8B3DFF), cyan = Color(0xFF38D9FF);
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen(this.video, this.clips, {super.key});
@@ -24,7 +25,7 @@ class _EditorState extends State<EditorScreen> {
       VideoPlayerController.file(File(widget.video));
   late List<Clip> clips = [...widget.clips];
   final undo = <List<Clip>>[], redo = <List<Clip>>[];
-  int selected = 0;
+  int selected = 0, tool = 0;
   bool ready = false, failed = false;
   Offset mini = const Offset(8, 8);
 
@@ -128,8 +129,11 @@ class _EditorState extends State<EditorScreen> {
     _seek(left ? next.start : next.end);
   }
 
-  Widget _button(IconData icon, String tip, VoidCallback? onTap) =>
-      IconButton(icon: Icon(icon), tooltip: tip, onPressed: onTap);
+  Widget _button(IconData icon, String tip, VoidCallback? onTap) => IconButton(
+      icon: Icon(icon),
+      tooltip: tip,
+      visualDensity: VisualDensity.compact,
+      onPressed: onTap);
 
   Widget _video() => Opacity(
         opacity: current.opacity,
@@ -151,6 +155,7 @@ class _EditorState extends State<EditorScreen> {
           value: value,
           min: min,
           max: max,
+          activeColor: cyan,
           onChangeStart: (_) => undo.add([...clips]),
           onChanged: (v) {
             setState(() => clips[selected] = change(v));
@@ -163,6 +168,134 @@ class _EditorState extends State<EditorScreen> {
         ),
       ]);
 
+  Widget _card(Widget child) => Container(
+        margin: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: panel,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: violet.withAlpha(70)),
+        ),
+        child: child,
+      );
+
+  Widget _tool(int i, IconData icon, String label) => InkWell(
+        onTap: () => setState(() => tool = i),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: 64,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            gradient: tool == i
+                ? const LinearGradient(colors: [violet, Color(0xFF3D6BFF)])
+                : null,
+          ),
+          child: Column(children: [
+            Icon(icon, size: 20),
+            Text(label, style: const TextStyle(fontSize: 11)),
+          ]),
+        ),
+      );
+
+  Widget _action(IconData icon, String label, VoidCallback? onTap) =>
+      FilledButton.tonalIcon(
+          onPressed: onTap, icon: Icon(icon), label: Text(label));
+
+  void _delete() {
+    _edit([...clips]..removeAt(selected));
+    _select(selected);
+  }
+
+  Widget _panel() {
+    if (tool == 1) {
+      return _slider('السرعة', current.speed, 0.25, 2,
+          (v) => current.copy(speed: v));
+    }
+    if (tool == 2) {
+      return _slider('شفافية المعاينة', current.opacity, 0, 1,
+          (v) => current.copy(opacity: v));
+    }
+    return Column(children: [
+      Text('مقطع ${selected + 1} من ${clips.length}: '
+          '${(current.length / 1000).toStringAsFixed(1)} ث'),
+      const SizedBox(height: 6),
+      _action(Icons.content_cut, 'تقسيم هنا',
+          () => _edit(splitClip(clips, selected, position))),
+      _action(Icons.delete_outline, 'حذف المقطع',
+          clips.length < 2 ? null : _delete),
+    ]);
+  }
+
+  Widget _topBar() => Row(children: [
+        const Icon(Icons.play_arrow_rounded, color: violet, size: 34),
+        const Text.rich(TextSpan(
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+            children: [
+              TextSpan(text: 'VEXA '),
+              TextSpan(text: 'Studio', style: TextStyle(color: violet)),
+            ])),
+        const Spacer(),
+        _button(Icons.undo, 'تراجع',
+            undo.isEmpty ? null : () => _history(undo, redo)),
+        _button(Icons.redo, 'إعادة',
+            redo.isEmpty ? null : () => _history(redo, undo)),
+        const Spacer(),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: violet),
+          icon: const Icon(Icons.send, size: 18),
+          label: const Text('تصدير'),
+          onPressed: () async {
+            await player.pause();
+            if (mounted) {
+              await exportVideo(
+                  context, widget.video, clips, player.value.size);
+            }
+          },
+        ),
+        const SizedBox(width: 6),
+      ]);
+
+  void _setRatio(double r) {
+    setState(() => Store.ratio = r);
+    _save();
+  }
+
+  Widget _ratioTile(String label, double value) => InkWell(
+        onTap: () => _setRatio(value),
+        child: Container(
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: Store.ratio == value ? violet : const Color(0xFF23264A),
+          ),
+          child: Text(label,
+              textDirection: TextDirection.ltr,
+              style: const TextStyle(fontSize: 12)),
+        ),
+      );
+
+  Widget _transport(VideoPlayerValue v) {
+    String clock(int ms) =>
+        '${(ms ~/ 60000).toString().padLeft(2, '0')}:'
+        '${(ms ~/ 1000 % 60).toString().padLeft(2, '0')}';
+    final total = clips.fold<int>(0, (sum, c) => sum + c.length);
+    return Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      _button(Icons.skip_previous, 'إطار للخلف', () => _seek(position - 33)),
+      _button(v.isPlaying ? Icons.pause_circle : Icons.play_circle, 'تشغيل', () {
+        if (v.isPlaying) {
+          player.pause();
+        } else {
+          if (position >= current.end - 40) _select(0);
+          player.play();
+        }
+      }),
+      _button(Icons.skip_next, 'إطار للأمام', () => _seek(position + 33)),
+      Text('${clock(_time())} / ${clock(total)}',
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(color: cyan)),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!ready) {
@@ -173,127 +306,135 @@ class _EditorState extends State<EditorScreen> {
                   ? const Text('تعذر فتح هذا الفيديو')
                   : const CircularProgressIndicator()));
     }
-    final ratio =
-        Store.ratio == 0 ? player.value.aspectRatio : Store.ratio;
+    final ratio = Store.ratio == 0 ? player.value.aspectRatio : Store.ratio;
+    final screen =
+        Center(child: AspectRatio(aspectRatio: ratio, child: _video()));
+    final framed = Center(
+      child: AspectRatio(
+        aspectRatio: ratio,
+        child: Container(
+          foregroundDecoration:
+              BoxDecoration(border: Border.all(color: Colors.white70)),
+          child: _video(),
+        ),
+      ),
+    );
     return Scaffold(
       body: SafeArea(
-        child: Column(children: [
-          Expanded(
-            child: Row(children: [
-              // first child is on the right in RTL: smart mini preview
-              Container(
-                width: 180,
-                color: panel,
-                child: LayoutBuilder(
-                  builder: (_, box) => Stack(children: [
-                    Positioned(
-                      left: mini.dx,
-                      top: mini.dy,
-                      child: GestureDetector(
-                        onPanUpdate: (d) => setState(() => mini = Offset(
-                            (mini.dx + d.delta.dx).clamp(0, 30).toDouble(),
-                            (mini.dy + d.delta.dy)
-                                .clamp(0, (box.maxHeight - 100).clamp(0, 999))
-                                .toDouble())),
-                        child: SizedBox(
-                          width: 150,
-                          height: 100,
-                          child: Center(
-                              child: AspectRatio(aspectRatio: ratio, child: _video())),
-                        ),
-                      ),
-                    ),
-                  ]),
-                ),
-              ),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: ValueListenableBuilder(
+            valueListenable: player,
+            builder: (_, v, __) => Column(children: [
               Expanded(
-                child: InteractiveViewer(
-                  child: Center(
-                      child: AspectRatio(aspectRatio: ratio, child: _video())),
-                ),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _card(Column(
+                      mainAxisAlignment: MainAxisAlignment.start,
+                      children: [
+                        IconButton.filled(
+                            style: IconButton.styleFrom(
+                                backgroundColor: violet),
+                            tooltip: 'المشاريع',
+                            icon: const Icon(Icons.home),
+                            onPressed: () => Navigator.pop(context)),
+                        const Text('المشاريع', style: TextStyle(fontSize: 10)),
+                      ])),
+                  Expanded(
+                    child: Column(children: [
+                      _topBar(),
+                      Expanded(
+                        child: Row(children: [
+                          _card(SingleChildScrollView(
+                            child: Column(children: [
+                              _button(Icons.content_cut, 'تقسيم',
+                                  () => _edit(splitClip(clips, selected, position))),
+                              RatioMenu(onSelected: _setRatio),
+                              _button(Icons.delete_outline, 'حذف',
+                                  clips.length < 2 ? null : _delete),
+                            ]),
+                          )),
+                          Expanded(child: InteractiveViewer(child: framed)),
+                        ]),
+                      ),
+                      _transport(v),
+                    ]),
+                  ),
+                  SizedBox(
+                    width: 230,
+                    child: _card(Directionality(
+                      textDirection: TextDirection.rtl,
+                      child: ListView(padding: const EdgeInsets.all(6), children: [
+                        const Text('خصائص العنصر المحدد',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                        Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _tool(0, Icons.content_cut, 'القص'),
+                              _tool(1, Icons.speed, 'السرعة'),
+                              _tool(2, Icons.opacity, 'الشفافية'),
+                            ]),
+                        const SizedBox(height: 6),
+                        SizedBox(height: 80, child: screen),
+                        const SizedBox(height: 6),
+                        _panel(),
+                      ]),
+                    )),
+                  ),
+                ]),
               ),
-              Container(
-                width: 190,
-                color: panel,
-                child: ListView(padding: const EdgeInsets.all(8), children: [
-                  _slider('السرعة', current.speed, 0.25, 2,
-                      (v) => current.copy(speed: v)),
-                  _slider('الشفافية (معاينة)', current.opacity, 0, 1,
-                      (v) => current.copy(opacity: v)),
+              SizedBox(
+                height: 88,
+                child: Row(children: [
+                  const SizedBox(
+                    width: 56,
+                    child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.movie, color: violet),
+                          Text('الفيديو', style: TextStyle(fontSize: 11)),
+                        ]),
+                  ),
+                  Expanded(
+                    child: Timeline(
+                      video: widget.video,
+                      duration: v.duration.inMilliseconds,
+                      clips: clips,
+                      selected: selected,
+                      time: _time(),
+                      onSeek: _seekTimeline,
+                      onSelect: _select,
+                      onTrimStart: () {
+                        player.pause();
+                        undo.add([...clips]);
+                        redo.clear();
+                      },
+                      onTrim: _trim,
+                      onTrimEnd: _save,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 230,
+                    child: _card(GridView.count(
+                      crossAxisCount: 3,
+                      childAspectRatio: 2.1,
+                      mainAxisSpacing: 4,
+                      crossAxisSpacing: 4,
+                      padding: const EdgeInsets.all(4),
+                      children: [
+                        _ratioTile('الأصلي', 0),
+                        _ratioTile('9:16', 9 / 16),
+                        _ratioTile('16:9', 16 / 9),
+                        _ratioTile('1:1', 1),
+                        _ratioTile('4:5', 4 / 5),
+                        _ratioTile('4:3', 4 / 3),
+                      ],
+                    )),
+                  ),
                 ]),
               ),
             ]),
           ),
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Column(children: [
-              ValueListenableBuilder(
-                valueListenable: player,
-                builder: (_, v, __) =>
-                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  _button(Icons.undo, 'تراجع',
-                      undo.isEmpty ? null : () => _history(undo, redo)),
-                  _button(Icons.redo, 'إعادة',
-                      redo.isEmpty ? null : () => _history(redo, undo)),
-                  _button(Icons.skip_previous, 'إطار للخلف', () => _seek(position - 33)),
-                  _button(v.isPlaying ? Icons.pause : Icons.play_arrow, 'تشغيل',
-                      () {
-                    if (v.isPlaying) {
-                      player.pause();
-                    } else {
-                      if (position >= current.end - 40) _select(0);
-                      player.play();
-                    }
-                  }),
-                  _button(Icons.skip_next, 'إطار للأمام', () => _seek(position + 33)),
-                  _button(Icons.content_cut, 'تقسيم',
-                      () => _edit(splitClip(clips, selected, position))),
-                  _button(
-                      Icons.delete,
-                      'حذف',
-                      clips.length < 2
-                          ? null
-                          : () {
-                              _edit([...clips]..removeAt(selected));
-                              _select(selected);
-                            }),
-                  RatioMenu(onSelected: (r) {
-                    setState(() => Store.ratio = r);
-                    _save();
-                  }),
-                  _button(Icons.file_download, 'تصدير MP4', () async {
-                    await player.pause();
-                    if (context.mounted) {
-                      await exportVideo(
-                          context, widget.video, clips, player.value.size);
-                    }
-                  }),
-                  Text('${(v.position.inMilliseconds / 1000).toStringAsFixed(2)} / '
-                      '${(v.duration.inMilliseconds / 1000).toStringAsFixed(2)}'),
-                ]),
-              ),
-              ValueListenableBuilder(
-                valueListenable: player,
-                builder: (_, v, __) => Timeline(
-                  video: widget.video,
-                  duration: v.duration.inMilliseconds,
-                  clips: clips,
-                  selected: selected,
-                  time: _time(),
-                  onSeek: _seekTimeline,
-                  onSelect: _select,
-                  onTrimStart: () {
-                    player.pause();
-                    undo.add([...clips]);
-                    redo.clear();
-                  },
-                  onTrim: _trim,
-                  onTrimEnd: _save,
-                ),
-              ),
-            ]),
-          ),
-        ]),
+        ),
       ),
     );
   }
