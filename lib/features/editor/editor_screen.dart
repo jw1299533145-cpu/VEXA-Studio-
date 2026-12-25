@@ -7,6 +7,7 @@ import '../../core/store.dart';
 import '../../models/project.dart';
 import '../export/export.dart';
 import 'ratio_menu.dart';
+import 'mini_screen.dart';
 import '../timeline/timeline.dart';
 
 const panel = Color(0xFF14152B);
@@ -25,7 +26,7 @@ class _EditorState extends State<EditorScreen> {
       VideoPlayerController.file(File(widget.video));
   late List<Clip> clips = [...widget.clips];
   final undo = <List<Clip>>[], redo = <List<Clip>>[];
-  int selected = 0, tool = 0;
+  int selected = 0, tool = 3;
   bool ready = false, failed = false;
   Offset mini = const Offset(8, 8);
 
@@ -37,6 +38,7 @@ class _EditorState extends State<EditorScreen> {
     super.initState();
     SystemChrome.setPreferredOrientations(
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     player.initialize().then((_) {
       if (!mounted) return;
       if (clips.isEmpty) clips = [Clip(0, player.value.duration.inMilliseconds)];
@@ -51,6 +53,7 @@ class _EditorState extends State<EditorScreen> {
   @override
   void dispose() {
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     player.dispose();
     super.dispose();
   }
@@ -225,14 +228,14 @@ class _EditorState extends State<EditorScreen> {
   Widget _track(IconData icon, String name, Color color) => InkWell(
         onTap: () => _soon('مسار $name'),
         child: Container(
-          height: 18,
+          height: 14,
           margin: const EdgeInsets.only(top: 2),
           padding: const EdgeInsets.symmetric(horizontal: 6),
           color: color.withAlpha(60),
           child: Row(children: [
-            Icon(icon, size: 13),
+            Icon(icon, size: 11),
             const SizedBox(width: 6),
-            Text('$name (قريباً)', style: const TextStyle(fontSize: 10)),
+            Text('$name (قريباً)', style: const TextStyle(fontSize: 9, height: 1)),
           ]),
         ),
       );
@@ -243,17 +246,6 @@ class _EditorState extends State<EditorScreen> {
   }
 
   Widget _panel() {
-    if (tool == 3) {
-      return Wrap(alignment: WrapAlignment.center, children: [
-        _clipTool(Icons.copy, 'تكرار', _duplicate),
-        _clipTool(Icons.restart_alt, 'سرعة عادية',
-            () => _edit([...clips]..[selected] = current.copy(speed: 1))),
-        _clipTool(Icons.arrow_back, 'نقل لليسار',
-            selected > 0 ? () => _move(-1) : null),
-        _clipTool(Icons.arrow_forward, 'نقل لليمين',
-            selected < clips.length - 1 ? () => _move(1) : null),
-      ]);
-    }
     if (tool == 1) {
       return _slider('السرعة', current.speed, 0.25, 2,
           (v) => current.copy(speed: v));
@@ -262,28 +254,14 @@ class _EditorState extends State<EditorScreen> {
       return _slider('شفافية المعاينة', current.opacity, 0, 1,
           (v) => current.copy(opacity: v));
     }
-    return Column(children: [
-      Text('مقطع ${selected + 1} من ${clips.length}: '
-          '${(current.length / 1000).toStringAsFixed(1)} ث'),
-      const SizedBox(height: 6),
-      GridView.count(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: 3,
-        childAspectRatio: 2,
-        mainAxisSpacing: 4,
-        crossAxisSpacing: 4,
-        children: [
-          for (final e in ratios.entries) _ratioTile(e.key, e.value),
-          InkWell(
-            onTap: () async {
-              final value = await askCustomRatio(context);
-              if (value != null && mounted) _setRatio(value);
-            },
-            child: const Center(child: Text('مخصص…')),
-          ),
-        ],
-      ),
+    return Wrap(alignment: WrapAlignment.center, children: [
+      _clipTool(Icons.copy, 'تكرار', _duplicate),
+      _clipTool(Icons.restart_alt, 'سرعة عادية',
+          () => _edit([...clips]..[selected] = current.copy(speed: 1))),
+      _clipTool(Icons.arrow_back, 'نقل لليسار',
+          selected > 0 ? () => _move(-1) : null),
+      _clipTool(Icons.arrow_forward, 'نقل لليمين',
+          selected < clips.length - 1 ? () => _move(1) : null),
     ]);
   }
 
@@ -351,6 +329,38 @@ class _EditorState extends State<EditorScreen> {
         ),
       );
 
+  Widget _ratioStrip() => SizedBox(
+        height: 34,
+        child: ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (r) => const LinearGradient(colors: [
+            Colors.transparent,
+            Colors.white,
+            Colors.white,
+            Colors.transparent,
+          ], stops: [0, 0.15, 0.85, 1]).createShader(r),
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            children: [
+              for (final e in ratios.entries)
+                Padding(
+                  padding: const EdgeInsets.all(2),
+                  child:
+                      SizedBox(width: 52, child: _ratioTile(e.key, e.value)),
+                ),
+              TextButton(
+                onPressed: () async {
+                  final value = await askCustomRatio(context);
+                  if (value != null && mounted) _setRatio(value);
+                },
+                child: const Text('مخصص…'),
+              ),
+            ],
+          ),
+        ),
+      );
+
   Widget _transport(VideoPlayerValue v) {
     String clock(int ms) =>
         '${(ms ~/ 60000).toString().padLeft(2, '0')}:'
@@ -385,8 +395,6 @@ class _EditorState extends State<EditorScreen> {
                   : const CircularProgressIndicator()));
     }
     final ratio = Store.ratio == 0 ? player.value.aspectRatio : Store.ratio;
-    final screen =
-        Center(child: AspectRatio(aspectRatio: ratio, child: _video()));
     final framed = Center(
       child: AspectRatio(
         aspectRatio: ratio,
@@ -436,8 +444,7 @@ class _EditorState extends State<EditorScreen> {
                             child: Column(children: [
                               _later(Icons.open_with, 'تحريك', label: false),
                               _later(Icons.rotate_right, 'تدوير', label: false),
-                              _button(Icons.crop, 'المقاسات',
-                                  () => setState(() => tool = 0)),
+                              _later(Icons.crop, 'قص الإطار', label: false),
                               _button(Icons.content_cut, 'تقسيم',
                                   () => _edit(splitClip(clips, selected, position))),
                               _button(Icons.delete_outline, 'حذف',
@@ -451,42 +458,38 @@ class _EditorState extends State<EditorScreen> {
                     ]),
                   ),
                   SizedBox(
-                    width: 230,
+                    width: 224,
+                    child: Padding(
+                    padding: const EdgeInsets.only(right: 12),
                     child: _card(Directionality(
                       textDirection: TextDirection.rtl,
                       child: ListView(padding: const EdgeInsets.all(6), children: [
                         const Text('خصائص العنصر المحدد',
                             style: TextStyle(fontWeight: FontWeight.bold)),
                         Wrap(alignment: WrapAlignment.spaceAround, children: [
-                          _tool(0, Icons.aspect_ratio, 'المقاسات'),
                           _tool(1, Icons.speed, 'السرعة'),
                           _tool(2, Icons.opacity, 'الشفافية'),
                           _tool(3, Icons.layers, 'المقطع'),
+                          _later(Icons.volume_up, 'الصوت'),
                           _later(Icons.directions_run, 'الحركة'),
                           _later(Icons.palette, 'اللون'),
                           _later(Icons.auto_awesome, 'التأثيرات'),
-                          _later(Icons.volume_up, 'الصوت'),
                         ]),
                         const SizedBox(height: 6),
-                        Center(
-                          child: Container(
-                              width: 200,
-                              height: 112,
-                              color: Colors.black,
-                              child: screen),
-                        ),
-                        const SizedBox(height: 6),
+                        MiniScreen(child: _video()),
+                        _ratioStrip(),
                         _panel(),
                         _later(Icons.timeline, 'مسار الحركة'),
                         _later(Icons.tune, 'الانحراف'),
                         _later(Icons.diamond_outlined, 'إضافة مفتاح حركة'),
                       ]),
                     )),
+                    ),
                   ),
                 ]),
               ),
               SizedBox(
-                height: 122,
+                height: 104,
                 child: Row(children: [
                   const SizedBox(
                     width: 56,
@@ -521,10 +524,10 @@ class _EditorState extends State<EditorScreen> {
                     ]),
                   ),
                   SizedBox(
-                    width: 230,
+                    width: 224,
                     child: _card(GridView.count(
                       crossAxisCount: 3,
-                      childAspectRatio: 1.5,
+                      childAspectRatio: 1.6,
                       padding: const EdgeInsets.all(2),
                       children: [
                         _later(Icons.blur_circular, 'توهج'),
