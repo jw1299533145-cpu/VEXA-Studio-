@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import '../../core/store.dart';
 import '../../models/project.dart';
+import '../export/export.dart';
 
 const panel = Color(0xFF15172A);
 
@@ -211,6 +212,12 @@ class _EditorState extends State<EditorScreen> {
                               _edit([...clips]..removeAt(selected));
                               _select(selected);
                             }),
+                  _button(Icons.file_download, 'تصدير MP4', () async {
+                    await player.pause();
+                    if (context.mounted) {
+                      await exportVideo(context, widget.video, clips);
+                    }
+                  }),
                   Text('${(v.position.inMilliseconds / 1000).toStringAsFixed(2)} / '
                       '${(v.duration.inMilliseconds / 1000).toStringAsFixed(2)}'),
                 ]),
