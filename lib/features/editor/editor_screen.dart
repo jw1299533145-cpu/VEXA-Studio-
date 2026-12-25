@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui' as ui show Clip;
+import '../filters/filters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -146,7 +147,11 @@ class _EditorState extends State<EditorScreen> {
           child: SizedBox(
               width: player.value.size.width,
               height: player.value.size.height,
-              child: VideoPlayer(player)),
+              child: ColorFiltered(
+                  colorFilter: ColorFilter.matrix(blend(
+                      current.matrix ?? matrixOf(const [0, 1, 1, 0, 0, 0]),
+                      current.strength)),
+                  child: VideoPlayer(player))),
         ),
       );
 
@@ -263,6 +268,27 @@ class _EditorState extends State<EditorScreen> {
       _clipTool(Icons.arrow_forward, 'نقل لليمين',
           selected < clips.length - 1 ? () => _move(1) : null),
     ]);
+  }
+
+  Future<void> _openFilters() async {
+    await player.pause();
+    if (!mounted) return;
+    undo.add([...clips]);
+    redo.clear();
+    await showFilters(
+      context,
+      selected: current.filter,
+      strength: current.strength,
+      onPick: (name, m) => setState(() =>
+          clips[selected] = current.withLook(name, m, current.strength)),
+      onStrength: (k) => setState(() => clips[selected] =
+          current.withLook(current.filter, current.matrix, k)),
+      onAll: () => setState(() => clips = [
+            for (final c in clips)
+              c.withLook(current.filter, current.matrix, current.strength)
+          ]),
+    );
+    _save();
   }
 
   void _duplicate() {
@@ -472,7 +498,10 @@ class _EditorState extends State<EditorScreen> {
                           _tool(3, Icons.layers, 'المقطع'),
                           _later(Icons.volume_up, 'الصوت'),
                           _later(Icons.directions_run, 'الحركة'),
-                          _later(Icons.palette, 'اللون'),
+                          TextButton.icon(
+                              onPressed: _openFilters,
+                              icon: const Icon(Icons.filter_vintage, color: cyan),
+                              label: const Text('الفلاتر')),
                           _later(Icons.auto_awesome, 'التأثيرات'),
                         ]),
                         const SizedBox(height: 6),

@@ -7,6 +7,7 @@ import 'package:pro_video_editor/pro_video_editor.dart';
 import '../../core/store.dart';
 import '../../models/project.dart';
 import 'export_sheet.dart';
+import '../filters/filters.dart';
 
 /// Centre crop matching the preview, with even dimensions for the encoder.
 ExportTransform? cropFor(Size source, double ratio) {
@@ -67,7 +68,22 @@ Future<void> exportVideo(
   try {
     final dir = await getTemporaryDirectory();
     final out = '${dir.path}/vexa_${DateTime.now().millisecondsSinceEpoch}.mp4';
+    // Filter times are positions on the exported timeline (after speed).
+    var at = 0.0;
+    final looks = <ColorFilter>[];
+    for (final c in clips) {
+      final end = at + c.length / c.speed;
+      if (c.matrix != null) {
+        looks.add(ColorFilter(
+          matrix: blend(c.matrix!, c.strength),
+          startTime: Duration(milliseconds: at.round()),
+          endTime: Duration(milliseconds: end.round()),
+        ));
+      }
+      at = end;
+    }
     final data = VideoRenderData(
+      colorFilters: looks,
       transform: transform,
       bitrate: choice.bitrate,
       videoSegments: [
