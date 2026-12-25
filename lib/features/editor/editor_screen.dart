@@ -1,10 +1,13 @@
 import 'dart:io';
+import 'dart:ui' as ui show Clip;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import '../../core/store.dart';
 import '../../models/project.dart';
 import '../export/export.dart';
+import 'ratio_menu.dart';
+import '../timeline/timeline.dart';
 
 const panel = Color(0xFF15172A);
 
@@ -94,10 +97,51 @@ class _EditorState extends State<EditorScreen> {
 
   Future<void> _save() => Store.save(widget.video, clips);
 
+  int _before(int i) =>
+      clips.take(i).fold<int>(0, (sum, c) => sum + c.length);
+
+  int _time() =>
+      _before(selected) +
+      (position - current.start).clamp(0, current.length).toInt();
+
+  void _seekTimeline(int time) {
+    if (player.value.isPlaying) player.pause();
+    var i = 0;
+    while (i < clips.length - 1 && time >= _before(i + 1)) {
+      i++;
+    }
+    if (i != selected) {
+      setState(() => selected = i);
+      player.setPlaybackSpeed(current.speed);
+    }
+    _seek(current.start + time - _before(i));
+  }
+
+  void _trim(bool left, int delta) {
+    final c = current;
+    final total = player.value.duration.inMilliseconds;
+    if (c.length < 200) return;
+    final next = left
+        ? c.copy(start: (c.start + delta).clamp(0, c.end - 200).toInt())
+        : c.copy(end: (c.end + delta).clamp(c.start + 200, total).toInt());
+    setState(() => clips[selected] = next);
+    _seek(left ? next.start : next.end);
+  }
+
   Widget _button(IconData icon, String tip, VoidCallback? onTap) =>
       IconButton(icon: Icon(icon), tooltip: tip, onPressed: onTap);
 
-  Widget _video() => Opacity(opacity: current.opacity, child: VideoPlayer(player));
+  Widget _video() => Opacity(
+        opacity: current.opacity,
+        child: FittedBox(
+          fit: BoxFit.cover,
+          clipBehavior: ui.Clip.hardEdge,
+          child: SizedBox(
+              width: player.value.size.width,
+              height: player.value.size.height,
+              child: VideoPlayer(player)),
+        ),
+      );
 
   Widget _slider(String label, double value, double min, double max,
           Clip Function(double) change) =>
@@ -129,7 +173,8 @@ class _EditorState extends State<EditorScreen> {
                   ? const Text('تعذر فتح هذا الفيديو')
                   : const CircularProgressIndicator()));
     }
-    final ratio = player.value.aspectRatio;
+    final ratio =
+        Store.ratio == 0 ? player.value.aspectRatio : Store.ratio;
     return Scaffold(
       body: SafeArea(
         child: Column(children: [
@@ -212,39 +257,39 @@ class _EditorState extends State<EditorScreen> {
                               _edit([...clips]..removeAt(selected));
                               _select(selected);
                             }),
+                  RatioMenu(onSelected: (r) {
+                    setState(() => Store.ratio = r);
+                    _save();
+                  }),
                   _button(Icons.file_download, 'تصدير MP4', () async {
                     await player.pause();
                     if (context.mounted) {
-                      await exportVideo(context, widget.video, clips);
+                      await exportVideo(
+                          context, widget.video, clips, player.value.size);
                     }
                   }),
                   Text('${(v.position.inMilliseconds / 1000).toStringAsFixed(2)} / '
                       '${(v.duration.inMilliseconds / 1000).toStringAsFixed(2)}'),
                 ]),
               ),
-              Slider(
-                min: current.start.toDouble(),
-                max: current.end.toDouble(),
-                value: position.clamp(current.start, current.end).toDouble(),
-                onChanged: (v) => setState(() => _seek(v.round())),
-              ),
-              SizedBox(
-                height: 48,
-                child: ListView(scrollDirection: Axis.horizontal, children: [
-                  for (var i = 0; i < clips.length; i++)
-                    GestureDetector(
-                      onTap: () => _select(i),
-                      child: Container(
-                        width: (clips[i].length / 100).clamp(48, 600).toDouble(),
-                        margin: const EdgeInsets.all(2),
-                        alignment: Alignment.center,
-                        color: i == selected
-                            ? const Color(0xFF8B3DFF)
-                            : const Color(0xFF26305A),
-                        child: Text('${i + 1}'),
-                      ),
-                    ),
-                ]),
+              ValueListenableBuilder(
+                valueListenable: player,
+                builder: (_, v, __) => Timeline(
+                  video: widget.video,
+                  duration: v.duration.inMilliseconds,
+                  clips: clips,
+                  selected: selected,
+                  time: _time(),
+                  onSeek: _seekTimeline,
+                  onSelect: _select,
+                  onTrimStart: () {
+                    player.pause();
+                    undo.add([...clips]);
+                    redo.clear();
+                  },
+                  onTrim: _trim,
+                  onTrimEnd: _save,
+                ),
               ),
             ]),
           ),

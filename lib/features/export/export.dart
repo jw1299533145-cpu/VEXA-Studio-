@@ -3,11 +3,30 @@ import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_video_editor/pro_video_editor.dart';
+import '../../core/store.dart';
 import '../../models/project.dart';
+
+/// Centre crop matching the preview, with even dimensions for the encoder.
+ExportTransform? cropFor(Size source, double ratio) {
+  if (ratio == 0 || source.isEmpty) return null;
+  var w = source.width, h = source.height;
+  if (w / h > ratio) {
+    w = h * ratio;
+  } else {
+    h = w / ratio;
+  }
+  final cw = w.floor() & ~1, ch = h.floor() & ~1;
+  return ExportTransform(
+    x: (source.width - cw) ~/ 2,
+    y: (source.height - ch) ~/ 2,
+    width: cw,
+    height: ch,
+  );
+}
 
 /// Renders the timeline to MP4 (cuts and speed) and saves it to the gallery.
 Future<void> exportVideo(
-    BuildContext context, String video, List<Clip> clips) async {
+    BuildContext context, String video, List<Clip> clips, Size size) async {
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
   showDialog<void>(
@@ -29,6 +48,7 @@ Future<void> exportVideo(
     final dir = await getTemporaryDirectory();
     final out = '${dir.path}/vexa_${DateTime.now().millisecondsSinceEpoch}.mp4';
     final data = VideoRenderData(
+      transform: cropFor(size, Store.ratio),
       videoSegments: [
         for (final c in clips)
           VideoSegment(
