@@ -9,6 +9,7 @@ import '../../core/store.dart';
 import '../editor/crop_preview.dart';
 import '../../models/project.dart';
 import 'export_sheet.dart';
+import '../extras/extras.dart';
 import '../filters/filters.dart';
 
 /// The preview's framing in source pixels, with even dimensions.
@@ -144,6 +145,19 @@ Future<void> exportVideo(
     final data = VideoRenderData(
       id: task,
       imageLayers: layers,
+      effects: [
+        for (final e in Store.effects)
+          if (outTime(e['z']) > outTime(e['a']))
+            effectOf(e['k'], outTime(e['a']), outTime(e['z']))
+      ],
+      audioTracks: [
+        if (Store.music != null)
+          VideoAudioTrack(
+            path: Store.music!['path'],
+            volume: (Store.music!['volume'] as num).toDouble(),
+            fadeOutDuration: const Duration(seconds: 1),
+          )
+      ],
       colorFilters: looks,
       transform: transform,
       bitrate: choice.bitrate,
@@ -159,6 +173,8 @@ Future<void> exportVideo(
             startTime: Duration(milliseconds: c.start),
             endTime: Duration(milliseconds: c.end),
             playbackSpeed: c.speed,
+            volume: c.volume,
+            transition: transitionOf(c.transition),
           ),
       ],
     );

@@ -17,6 +17,7 @@ import '../text/text_tools.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'crop_preview.dart';
+import '../extras/extras.dart';
 import '../timeline/timeline.dart';
 
 const panel = Color(0xFF14152B);
@@ -44,6 +45,7 @@ class _EditorState extends State<EditorScreen> {
   late List<Clip> clips = [...widget.clips];
   final undo = <Shot>[], redo = <Shot>[];
   int selected = 0, tool = 3;
+  VideoPlayerController? music;
   bool tall = true; // expanded timeline lanes
   int text = -1; // selected text layer
   double textSize = 0, textAngle = 0;
@@ -63,6 +65,8 @@ class _EditorState extends State<EditorScreen> {
       if (!mounted) return;
       if (clips.isEmpty) clips = [Clip(0, player.value.duration.inMilliseconds)];
       player.addListener(_tick);
+      player.addListener(_syncMusic);
+      _loadMusic();
       for (final t in Store.texts) {
         final path = t.image;
         if (path != null) {
@@ -83,6 +87,7 @@ class _EditorState extends State<EditorScreen> {
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     player.dispose();
+    music?.dispose();
     super.dispose();
   }
 
@@ -103,6 +108,7 @@ class _EditorState extends State<EditorScreen> {
     setState(() => selected = i);
     player.seekTo(Duration(milliseconds: current.start));
     player.setPlaybackSpeed(current.speed);
+    player.setVolume(current.volume);
   }
 
   void _seek(int ms) => player.seekTo(
@@ -299,21 +305,6 @@ class _EditorState extends State<EditorScreen> {
         ),
       );
 
-  Widget _track(IconData icon, String name, Color color) => InkWell(
-        onTap: () => _soon('مسار $name'),
-        child: Container(
-          height: 22,
-          margin: const EdgeInsets.only(top: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          color: color.withAlpha(60),
-          child: Row(children: [
-            Icon(icon, size: 11),
-            const SizedBox(width: 6),
-            Text('$name (قريباً)', style: const TextStyle(fontSize: 9, height: 1)),
-          ]),
-        ),
-      );
-
   void _delete() {
     _edit([...clips]..removeAt(selected));
     _select(selected);
@@ -403,6 +394,179 @@ class _EditorState extends State<EditorScreen> {
     });
     _save();
   }
+
+  Future<void> _loadMusic() async {
+    final old = music;
+    music = null;
+    await old?.dispose();
+    final m = Store.music;
+    if (m == null) return;
+    final next = VideoPlayerController.file(File(m['path']));
+    try {
+      await next.initialize();
+    } catch (_) {
+      await next.dispose();
+      return;
+    }
+    if (!mounted) return next.dispose();
+    await next.setVolume((m['volume'] as num).toDouble());
+    music = next;
+  }
+
+  /// Keeps the music in step with the video preview.
+  void _syncMusic() {
+    final track = music;
+    if (track == null) return;
+    if (player.value.isPlaying && !track.value.isPlaying) {
+      final at = Duration(milliseconds: _time());
+      if (at < track.value.duration) {
+        track.seekTo(at).then((_) => track.play());
+      }
+    } else if (!player.value.isPlaying && track.value.isPlaying) {
+      track.pause();
+    }
+  }
+
+  void _saveAll() {
+    if (!mounted) return;
+    setState(() {});
+    player.setVolume(current.volume);
+    _save();
+  }
+
+  Future<void> _openAudio() async {
+    await player.pause();
+    if (!mounted) return;
+    _remember();
+    await showPanel(context, (set, c) {
+      final m = Store.music;
+      return [
+        volumeRow('صوت المقطع', current.volume, (v) {
+          set(() => clips[selected] = current.withSound(v));
+          _saveAll();
+        }),
+        if (m != null) ...[
+          volumeRow(
+              'الموسيقى', (m['volume'] as num).toDouble(), (v) {
+            set(() => m['volume'] = v);
+            music?.setVolume(v);
+            _saveAll();
+          }),
+          Text('${m['name']}', maxLines: 1),
+        ],
+        Wrap(spacing: 8, children: [
+          FilledButton.icon(
+              icon: const Icon(Icons.library_music),
+              label: const Text('اختيار موسيقى'),
+              onPressed: () async {
+                await pickMusic();
+                await _loadMusic();
+                _saveAll();
+                if (c.mounted) set(() {});
+              }),
+          if (m != null)
+            OutlinedButton(
+                onPressed: () async {
+                  set(() => Store.music = null);
+                  await _loadMusic();
+                  _saveAll();
+                },
+                child: const Text('حذف الموسيقى')),
+        ]),
+      ];
+    });
+  }
+
+  Future<void> _openEffects() async {
+    await player.pause();
+    if (!mounted) return;
+    await showPanel(context, (set, c) {
+      final total = _before(clips.length);
+      return [
+        const Text('المؤثر يبدأ من موضع التشغيل لمدة 3 ثوانٍ، '
+            'ويظهر في الملف المصدَّر'),
+        Wrap(spacing: 6, children: [
+          for (final e in effectNames.entries)
+            ActionChip(
+                label: Text(e.value),
+                onPressed: () {
+                  final a = _time();
+                  set(() => Store.effects.add({
+                        'k': e.key,
+                        'a': a,
+                        'z': (a + 3000).clamp(0, total).toInt()
+                      }));
+                  _saveAll();
+                }),
+        ]),
+        for (var i = 0; i < Store.effects.length; i++)
+          ListTile(
+            dense: true,
+            title: Text('${effectNames[Store.effects[i]['k']]}: '
+                '${(Store.effects[i]['a'] / 1000).toStringAsFixed(1)} - '
+                '${(Store.effects[i]['z'] / 1000).toStringAsFixed(1)} ث'),
+            trailing: IconButton(
+                icon: const Icon(Icons.delete_outline),
+                onPressed: () {
+                  set(() => Store.effects.removeAt(i));
+                  _saveAll();
+                }),
+          ),
+      ];
+    });
+  }
+
+  Future<void> _openTransitions() async {
+    await player.pause();
+    if (!mounted) return;
+    if (selected >= clips.length - 1) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('قسّم الفيديو وحدد مقطعاً قبل الأخير')));
+      return;
+    }
+    _remember();
+    await showPanel(
+        context,
+        (set, c) => [
+              Text('الانتقال من المقطع ${selected + 1} إلى ${selected + 2}، '
+                  'ويظهر في الملف المصدَّر'),
+              Wrap(spacing: 6, children: [
+                for (final e in {null: 'بدون', ...transitionNames}.entries)
+                  ChoiceChip(
+                      label: Text(e.value),
+                      selected: current.transition == e.key,
+                      onSelected: (_) {
+                        set(() =>
+                            clips[selected] = current.withTransition(e.key));
+                        _saveAll();
+                      }),
+              ]),
+            ]);
+  }
+
+  Widget _lane(IconData icon, String label, Color color, VoidCallback onTap) =>
+      InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 24,
+          margin: const EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          color: color.withAlpha(70),
+          child: Row(children: [
+            Icon(icon, size: 14),
+            const SizedBox(width: 6),
+            Expanded(
+                child: Text(label,
+                    maxLines: 1, style: const TextStyle(fontSize: 11))),
+          ]),
+        ),
+      );
+
+  Widget _open(IconData icon, String label, VoidCallback onTap) =>
+      TextButton.icon(
+          onPressed: onTap,
+          icon: Icon(icon, color: cyan, size: 18),
+          label: Text(label, style: const TextStyle(fontSize: 11)));
 
   Future<void> _addImage() async {
     await player.pause();
@@ -763,13 +927,14 @@ class _EditorState extends State<EditorScreen> {
                           _tool(1, Icons.speed, 'السرعة'),
                           _tool(2, Icons.opacity, 'الشفافية'),
                           _tool(3, Icons.layers, 'المقطع'),
-                          _later(Icons.volume_up, 'الصوت'),
+                          _open(Icons.volume_up, 'الصوت', _openAudio),
                           _later(Icons.directions_run, 'الحركة'),
                           TextButton.icon(
                               onPressed: _openFilters,
                               icon: const Icon(Icons.filter_vintage, color: cyan),
                               label: const Text('الفلاتر')),
-                          _later(Icons.auto_awesome, 'التأثيرات'),
+                          _open(Icons.auto_awesome, 'التأثيرات', _openEffects),
+                          _open(Icons.swap_horiz, 'الانتقالات', _openTransitions),
                         ]),
                         const SizedBox(height: 6),
                         MiniScreen(child: _video()),
@@ -846,8 +1011,22 @@ class _EditorState extends State<EditorScreen> {
                           },
                           buttons: {'+ صورة': _addImage},
                         ),
-                        _track(Icons.music_note, 'شريط الصوت', Colors.blue),
-                        _track(Icons.auto_awesome, 'شريط الإضافات', Colors.green),
+                        _lane(
+                            Icons.music_note,
+                            Store.music == null
+                                ? '+ إضافة موسيقى'
+                                : '${Store.music!['name']}',
+                            Colors.blue,
+                            _openAudio),
+                        _lane(
+                            Icons.auto_awesome,
+                            Store.effects.isEmpty
+                                ? '+ إضافة مؤثر'
+                                : Store.effects
+                                    .map((e) => effectNames[e['k']])
+                                    .join('، '),
+                            Colors.green,
+                            _openEffects),
                                               ]),
                     ),
                     ]),
@@ -859,12 +1038,12 @@ class _EditorState extends State<EditorScreen> {
                       childAspectRatio: 1.7,
                       padding: const EdgeInsets.all(2),
                       children: [
-                        _later(Icons.blur_circular, 'توهج'),
+                        _open(Icons.auto_awesome, 'مؤثرات', _openEffects),
                         _later(Icons.blur_on, 'ضبابية'),
                         _later(Icons.wb_sunny, 'إضاءة'),
                         _later(Icons.view_in_ar, '3D'),
                         _later(Icons.zoom_out_map, 'زوم ديناميكي'),
-                        _later(Icons.swap_horiz, 'انتقال سلس'),
+                        _open(Icons.swap_horiz, 'انتقال', _openTransitions),
                       ],
                     )),
                   ),

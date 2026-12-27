@@ -7,6 +7,8 @@ import '../models/text_item.dart';
 
 class Store {
   static List<TextItem> texts = [];
+  static Map<String, dynamic>? music; // path, name, volume
+  static List<Map<String, dynamic>> effects = []; // k, a, z
   static bool fit = true; // whole picture inside the ratio, black bars
   static double ratio = 0; // 0 keeps the source ratio
   static Rect? crop; // free framing, as fractions of the source
@@ -17,6 +19,8 @@ class Store {
     ratio = 0;
     crop = null;
     texts = [];
+    music = null;
+    effects = [];
     final name = 'video_${DateTime.now().millisecondsSinceEpoch}.mp4';
     return (await File(source).copy('${(await _dir()).path}/$name')).path;
   }
@@ -25,6 +29,8 @@ class Store {
       (await _file()).writeAsString(jsonEncode(
           {'video': video, 'ratio': ratio,
         'fit': fit,
+        'music': music,
+        'effects': effects,
         'texts': texts.map((t) => t.data).toList(),
         'crop': crop == null
             ? null
@@ -41,6 +47,10 @@ class Store {
           .map((t) => TextItem(t as Map<String, dynamic>))
           .toList();
       fit = j['fit'] as bool? ?? true;
+      music = j['music'] as Map<String, dynamic>?;
+      effects = [
+        for (final e in j['effects'] as List? ?? []) e as Map<String, dynamic>
+      ];
       return (
         j['video'] as String,
         (j['clips'] as List).map((c) => Clip.fromJson(c)).toList()

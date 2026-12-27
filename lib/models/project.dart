@@ -1,6 +1,9 @@
 class Clip {
   const Clip(this.start, this.end, {this.speed = 1, this.opacity = 1,
-      this.filter, this.matrix, this.strength = 1});
+      this.filter, this.matrix, this.strength = 1,
+      this.volume = 1, this.transition});
+  final double volume;
+  final String? transition; // into the next clip
   final String? filter;
   final List<double>? matrix;
   final double strength;
@@ -14,21 +17,40 @@ class Clip {
       opacity: opacity ?? this.opacity,
       filter: filter,
       matrix: matrix,
-      strength: strength);
+      strength: strength,
+      volume: volume,
+      transition: transition);
 
   Clip withLook(String? name, List<double>? m, double k) => Clip(start, end,
-      speed: speed, opacity: opacity, filter: name, matrix: m, strength: k);
+      speed: speed,
+      opacity: opacity,
+      filter: name,
+      matrix: m,
+      strength: k,
+      volume: volume,
+      transition: transition);
+
+  Clip withSound(double v) => Clip(start, end,
+      speed: speed, opacity: opacity, filter: filter, matrix: matrix,
+      strength: strength, volume: v, transition: transition);
+
+  Clip withTransition(String? t) => Clip(start, end,
+      speed: speed, opacity: opacity, filter: filter, matrix: matrix,
+      strength: strength, volume: volume, transition: t);
 
   Map<String, dynamic> toJson() =>
       {
         's': start, 'e': end, 'v': speed, 'o': opacity,
         'f': filter, 'm': matrix, 'k': strength, //
+        'u': volume, 't': transition,
       };
   factory Clip.fromJson(Map<String, dynamic> j) => Clip(j['s'], j['e'],
       speed: (j['v'] as num).toDouble(), opacity: (j['o'] as num).toDouble(),
       filter: j['f'],
       matrix: (j['m'] as List?)?.map((v) => (v as num).toDouble()).toList(),
-      strength: (j['k'] as num? ?? 1).toDouble());
+      strength: (j['k'] as num? ?? 1).toDouble(),
+      volume: (j['u'] as num? ?? 1).toDouble(),
+      transition: j['t']);
 }
 
 /// Splits clip [i] at source time [at]; ignores cuts too close to an edge.
