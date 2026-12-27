@@ -57,7 +57,7 @@ Future<void> exportVideo(
         content: StreamBuilder<ProgressModel>(
           stream: ProVideoEditor.instance.progressStreamById(task),
           builder: (_, snap) {
-            final p = snap.data?.progress ?? 0;
+            final p = snap.data?.progress ?? 0.0;
             return Column(mainAxisSize: MainAxisSize.min, children: [
               LinearProgressIndicator(value: p == 0 ? null : p),
               const SizedBox(height: 12),
