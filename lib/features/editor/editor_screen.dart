@@ -11,6 +11,9 @@ import '../../models/project.dart';
 import '../export/export.dart';
 import 'ratio_menu.dart';
 import 'mini_screen.dart';
+import '../../models/text_item.dart';
+import '../text/text_panel.dart';
+import '../text/text_tools.dart';
 import 'crop_preview.dart';
 import '../timeline/timeline.dart';
 
@@ -18,7 +21,12 @@ const panel = Color(0xFF14152B);
 const violet = Color(0xFF8B3DFF), cyan = Color(0xFF38D9FF);
 
 /// One undo step: the clips and the framing together.
-typedef Shot = ({List<Clip> clips, double ratio, Rect? crop});
+typedef Shot = ({
+  List<Clip> clips,
+  double ratio,
+  Rect? crop,
+  List<TextItem> texts
+});
 
 class EditorScreen extends StatefulWidget {
   const EditorScreen(this.video, this.clips, {super.key});
@@ -34,6 +42,8 @@ class _EditorState extends State<EditorScreen> {
   late List<Clip> clips = [...widget.clips];
   final undo = <Shot>[], redo = <Shot>[];
   int selected = 0, tool = 3;
+  int text = -1; // selected text layer
+  double textSize = 0, textAngle = 0;
   bool ready = false, failed = false, cropping = false;
   Offset mini = const Offset(8, 8);
 
@@ -98,7 +108,12 @@ class _EditorState extends State<EditorScreen> {
     _save();
   }
 
-  Shot _shot() => (clips: [...clips], ratio: Store.ratio, crop: Store.crop);
+  Shot _shot() => (
+        clips: [...clips],
+        ratio: Store.ratio,
+        crop: Store.crop,
+        texts: [...Store.texts]
+      );
 
   void _remember() {
     undo.add(_shot());
@@ -111,6 +126,8 @@ class _EditorState extends State<EditorScreen> {
     clips = [...shot.clips];
     Store.ratio = shot.ratio;
     Store.crop = shot.crop;
+    Store.texts = [...shot.texts];
+    text = -1;
     _select(selected.clamp(0, clips.length - 1).toInt());
     _save();
   }
@@ -180,6 +197,10 @@ class _EditorState extends State<EditorScreen> {
             width: size.width,
             height: size.height,
             child: _frame(),
+          ),
+          Positioned.fill(
+            child: CustomPaint(
+                painter: TextsPainter(Store.texts, _time(), text)),
           ),
         ]),
       ),
@@ -343,6 +364,76 @@ class _EditorState extends State<EditorScreen> {
     );
     _save();
   }
+
+  Future<void> _addText({bool sticker = false}) async {
+    await player.pause();
+    if (!mounted) return;
+    final value =
+        sticker ? await askSticker(context) : await askText(context);
+    if (value == null || !mounted) return;
+    final total = _before(clips.length);
+    final start = _time().clamp(0, total > 500 ? total - 500 : 0).toInt();
+    _remember();
+    setState(() {
+      cropping = false;
+      Store.texts = [
+        ...Store.texts,
+        TextItem.create(value, start, (start + 3000).clamp(0, total).toInt(),
+            sticker ? 0.2 : 0.09)
+      ];
+      text = Store.texts.length - 1;
+    });
+    _save();
+  }
+
+  void _setText(TextItem item) {
+    setState(() => Store.texts = [...Store.texts]..[text] = item);
+    _save();
+  }
+
+  /// While a layer is selected, fingers move, resize and rotate it.
+  Widget _textGestures(Widget child) => LayoutBuilder(
+        builder: (_, box) => GestureDetector(
+          onScaleStart: (_) {
+            _remember();
+            textSize = Store.texts[text].size;
+            textAngle = Store.texts[text].angle;
+          },
+          onScaleUpdate: (d) {
+            final t = Store.texts[text];
+            _setText(t.set({
+              'x': (t.x + d.focalPointDelta.dx / box.maxWidth).clamp(0.0, 1.0),
+              'y': (t.y + d.focalPointDelta.dy / box.maxHeight).clamp(0.0, 1.0),
+              if (d.pointerCount > 1)
+                's': (textSize * d.scale).clamp(0.03, 0.4),
+              if (d.pointerCount > 1) 'r': textAngle + d.rotation,
+            }));
+          },
+          child: child,
+        ),
+      );
+
+  Widget _textPanel() => TextPanel(
+        item: Store.texts[text],
+        time: _time(),
+        onStart: _remember,
+        onChange: _setText,
+        onDone: () => setState(() => text = -1),
+        onEdit: () async {
+          final value = await askText(context, Store.texts[text].text);
+          if (value == null || !mounted) return;
+          _remember();
+          _setText(Store.texts[text].set({'t': value}));
+        },
+        onDelete: () {
+          _remember();
+          setState(() {
+            Store.texts = [...Store.texts]..removeAt(text);
+            text = -1;
+          });
+          _save();
+        },
+      );
 
   void _duplicate() {
     _edit([...clips]..insert(selected + 1, current));
@@ -562,7 +653,7 @@ class _EditorState extends State<EditorScreen> {
                               source: player.value.size,
                               cropping: cropping,
                               video: _frame(),
-                              result: _video(),
+                              result: text < 0 ? _video() : _textGestures(_video()),
                               onChanged: (r) => setState(() {
                                 Store.crop = r;
                                 Store.ratio = 0;
@@ -582,7 +673,7 @@ class _EditorState extends State<EditorScreen> {
                     padding: const EdgeInsets.only(right: 12),
                     child: _card(Directionality(
                       textDirection: TextDirection.rtl,
-                      child: ListView(padding: const EdgeInsets.all(6), children: [
+                      child: text >= 0 ? _textPanel() : ListView(padding: const EdgeInsets.all(6), children: [
                         const Text('خصائص العنصر المحدد',
                             style: TextStyle(fontWeight: FontWeight.bold)),
                         Wrap(alignment: WrapAlignment.spaceAround, children: [
@@ -641,11 +732,22 @@ class _EditorState extends State<EditorScreen> {
                     ),
                     Expanded(
                       child: ListView(padding: EdgeInsets.zero, children: [
+                        TextTrack(
+                          items: Store.texts,
+                          total: _before(clips.length),
+                          selected: text,
+                          onSelect: (i) {
+                            player.pause();
+                            setState(() => text = i);
+                            _seekTimeline(Store.texts[i].start);
+                          },
+                          onText: _addText,
+                          onSticker: () => _addText(sticker: true),
+                        ),
                         _track(Icons.music_note, 'شريط الصوت', Colors.blue),
                         _track(Icons.layers, 'شريط الطبقات', Colors.purple),
                         _track(Icons.auto_awesome, 'شريط الإضافات', Colors.green),
-                        _track(Icons.title, 'شريط النص', Colors.orange),
-                      ]),
+                                              ]),
                     ),
                     ]),
                   ),

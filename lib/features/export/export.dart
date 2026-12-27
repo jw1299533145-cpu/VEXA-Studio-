@@ -1,9 +1,11 @@
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_video_editor/pro_video_editor.dart';
+import '../../core/store.dart';
 import '../editor/crop_preview.dart';
 import '../../models/project.dart';
 import 'export_sheet.dart';
@@ -76,7 +78,33 @@ Future<void> exportVideo(
       }
       at = end;
     }
+    // Timeline time -> time in the exported video (speed changes it).
+    Duration out(int time) {
+      var before = 0, result = 0.0;
+      for (final c in clips) {
+        final part = min(max(time - before, 0), c.length);
+        result += part / c.speed;
+        before += c.length;
+      }
+      return Duration(milliseconds: result.round());
+    }
+
+    final layers = <ImageLayer>[];
+    for (final t in Store.texts) {
+      if (out(t.end) <= out(t.start)) continue;
+      final recorder = ui.PictureRecorder();
+      t.paint(Canvas(recorder), Size(w.toDouble(), h.toDouble()));
+      final image = await recorder.endRecording().toImage(w, h);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      layers.add(ImageLayer(
+        image: EditorLayerImage.memory(png!.buffer.asUint8List()),
+        startTime: out(t.start),
+        endTime: out(t.end),
+      ));
+    }
     final data = VideoRenderData(
+      imageLayers: layers,
       colorFilters: looks,
       transform: transform,
       bitrate: choice.bitrate,
