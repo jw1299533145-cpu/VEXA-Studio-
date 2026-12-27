@@ -7,6 +7,7 @@ import '../models/text_item.dart';
 
 class Store {
   static List<TextItem> texts = [];
+  static bool fit = true; // whole picture inside the ratio, black bars
   static double ratio = 0; // 0 keeps the source ratio
   static Rect? crop; // free framing, as fractions of the source
   static Future<Directory> _dir() => getApplicationDocumentsDirectory();
@@ -23,6 +24,7 @@ class Store {
   static Future<void> save(String video, List<Clip> clips) async =>
       (await _file()).writeAsString(jsonEncode(
           {'video': video, 'ratio': ratio,
+        'fit': fit,
         'texts': texts.map((t) => t.data).toList(),
         'crop': crop == null
             ? null
@@ -38,6 +40,7 @@ class Store {
       texts = (j['texts'] as List? ?? [])
           .map((t) => TextItem(t as Map<String, dynamic>))
           .toList();
+      fit = j['fit'] as bool? ?? true;
       return (
         j['video'] as String,
         (j['clips'] as List).map((c) => Clip.fromJson(c)).toList()

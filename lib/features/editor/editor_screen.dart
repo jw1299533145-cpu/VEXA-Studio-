@@ -195,16 +195,22 @@ class _EditorState extends State<EditorScreen> {
   Widget _video() {
     final size = player.value.size;
     final r = effectiveCrop(size);
+    final canvas = canvasOf(size);
+    // Where the source sits on the canvas: centred, or shifted by the crop.
+    final left = boxed ? (canvas.width - size.width) / 2 : -r.left * size.width;
+    final top =
+        boxed ? (canvas.height - size.height) / 2 : -r.top * size.height;
     return FittedBox(
-      fit: BoxFit.cover,
+      fit: boxed ? BoxFit.contain : BoxFit.cover,
       clipBehavior: ui.Clip.hardEdge,
-      child: SizedBox(
-        width: r.width * size.width,
-        height: r.height * size.height,
+      child: Container(
+        width: canvas.width,
+        height: canvas.height,
+        color: Colors.black,
         child: Stack(children: [
           Positioned(
-            left: -r.left * size.width,
-            top: -r.top * size.height,
+            left: left,
+            top: top,
             width: size.width,
             height: size.height,
             child: _frame(),
@@ -582,6 +588,16 @@ class _EditorState extends State<EditorScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             children: [
               TextButton(onPressed: _allRatios, child: const Text('الكل')),
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    Store.fit = !Store.fit;
+                    Store.crop = null;
+                  });
+                  _save();
+                },
+                child: Text(Store.fit ? 'الفيديو كامل' : 'ملء وقص'),
+              ),
               for (final e in ratios.entries)
                 Padding(
                   padding: const EdgeInsets.all(2),
@@ -718,10 +734,13 @@ class _EditorState extends State<EditorScreen> {
                               cropping: cropping,
                               video: _frame(),
                               result: text < 0 ? _video() : _textGestures(_video()),
-                              onChanged: (r) => setState(() {
-                                Store.crop = r;
-                                Store.ratio = 0;
-                              }),
+                              onChanged: (r) {
+                                if (boxed && !cropping) return;
+                                setState(() {
+                                  Store.crop = r;
+                                  Store.ratio = 0;
+                                });
+                              },
                               onStart: _remember,
                               onEnd: _save,
                             ),

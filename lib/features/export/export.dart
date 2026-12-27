@@ -27,14 +27,21 @@ ExportTransform? cropFor(Size source) {
 Future<void> exportVideo(
     BuildContext context, String video, List<Clip> clips, Size size) async {
   final crop = cropFor(size);
-  final w = crop?.width ?? size.width.round();
-  final h = crop?.height ?? size.height.round();
+  final frame = canvasOf(size);
+  var w = crop?.width ?? frame.width.floor() & ~1;
+  var h = crop?.height ?? frame.height.floor() & ~1;
   final seconds =
       clips.fold<double>(0, (sum, c) => sum + c.length / c.speed) / 1000;
   final choice = await askQuality(context, min(w, h), seconds);
   if (choice == null || !context.mounted) return;
   final scale = choice.shortSide == 0 ? null : choice.shortSide / min(w, h);
-  final transform = crop == null && scale == null
+  // With black bars the encoder pads to this size (contain), no cropping.
+  final canvas = boxed;
+  if (canvas && scale != null) {
+    w = (w * scale).round() & ~1;
+    h = (h * scale).round() & ~1;
+  }
+  final transform = canvas || (crop == null && scale == null)
       ? null
       : ExportTransform(
           x: crop?.x,
@@ -140,6 +147,11 @@ Future<void> exportVideo(
       colorFilters: looks,
       transform: transform,
       bitrate: choice.bitrate,
+      qualityConfig: canvas
+          ? VideoQualityConfig.custom(
+              bitrate: choice.bitrate,
+              resolution: Size(w.toDouble(), h.toDouble()))
+          : null,
       videoSegments: [
         for (final c in clips)
           VideoSegment(

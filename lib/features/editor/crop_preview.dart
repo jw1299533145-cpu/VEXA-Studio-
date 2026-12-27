@@ -4,10 +4,24 @@ import '../../core/store.dart';
 
 const _full = Rect.fromLTWH(0, 0, 1, 1);
 
+/// True when the whole picture is shown inside a canvas of another shape.
+bool get boxed => Store.fit && Store.crop == null && Store.ratio != 0;
+
+/// Output frame in source pixels.
+Size canvasOf(Size source) {
+  if (boxed) {
+    return Store.ratio > source.aspectRatio
+        ? Size(source.height * Store.ratio, source.height)
+        : Size(source.width, source.width / Store.ratio);
+  }
+  final r = effectiveCrop(source);
+  return Size(r.width * source.width, r.height * source.height);
+}
+
 /// Visible part of the source as fractions (0..1) of its width and height.
 Rect effectiveCrop(Size source) {
   if (Store.crop != null) return Store.crop!;
-  if (Store.ratio == 0 || source.isEmpty) return _full;
+  if (Store.fit || Store.ratio == 0 || source.isEmpty) return _full;
   final k = Store.ratio / source.aspectRatio;
   final w = min(1.0, k), h = min(1.0, 1 / k);
   return Rect.fromLTWH((1 - w) / 2, (1 - h) / 2, w, h);
@@ -47,7 +61,7 @@ class _CropState extends State<CropPreview> {
     final crop = effectiveCrop(widget.source);
     final aspect = widget.cropping
         ? widget.source.aspectRatio
-        : widget.source.aspectRatio * crop.width / crop.height;
+        : canvasOf(widget.source).aspectRatio;
     return Padding(
       padding: const EdgeInsets.all(4),
       child: Center(
