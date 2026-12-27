@@ -42,15 +42,19 @@ Future<void> exportVideo(
     w = (w * scale).round() & ~1;
     h = (h * scale).round() & ~1;
   }
-  final transform = canvas || (crop == null && scale == null)
+  final moved = Store.turns != 0 || Store.flipX || Store.flipY;
+  final transform = !moved && (canvas || (crop == null && scale == null))
       ? null
       : ExportTransform(
           x: crop?.x,
           y: crop?.y,
           width: crop?.width,
           height: crop?.height,
-          scaleX: scale,
-          scaleY: scale,
+          scaleX: canvas ? null : scale,
+          scaleY: canvas ? null : scale,
+          rotateTurns: Store.turns,
+          flipX: Store.flipX,
+          flipY: Store.flipY,
         );
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
@@ -97,6 +101,13 @@ Future<void> exportVideo(
       if (c.matrix != null) {
         looks.add(ColorFilter(
           matrix: blend(c.matrix!, c.strength),
+          startTime: Duration(milliseconds: at.round()),
+          endTime: Duration(milliseconds: end.round()),
+        ));
+      }
+      if (c.adjusted) {
+        looks.add(ColorFilter(
+          matrix: matrixOf(c.adjust),
           startTime: Duration(milliseconds: at.round()),
           endTime: Duration(milliseconds: end.round()),
         ));
@@ -173,6 +184,7 @@ Future<void> exportVideo(
             startTime: Duration(milliseconds: c.start),
             endTime: Duration(milliseconds: c.end),
             playbackSpeed: c.speed,
+            reverseVideo: c.reverse,
             volume: c.volume,
             transition: transitionOf(c.transition),
           ),

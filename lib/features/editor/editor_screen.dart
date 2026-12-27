@@ -194,12 +194,20 @@ class _EditorState extends State<EditorScreen> {
           colorFilter: ColorFilter.matrix(blend(
               current.matrix ?? matrixOf(const [0, 1, 1, 0, 0, 0]),
               current.strength)),
-          child: VideoPlayer(player),
+          child: ColorFiltered(
+            colorFilter: ColorFilter.matrix(matrixOf(current.adjust)),
+            child: Transform.flip(
+              flipX: Store.flipX,
+              flipY: Store.flipY,
+              child: RotatedBox(
+                  quarterTurns: Store.turns, child: VideoPlayer(player)),
+            ),
+          ),
         ),
       );
 
   Widget _video() {
-    final size = player.value.size;
+    final size = source;
     final r = effectiveCrop(size);
     final canvas = canvasOf(size);
     // Where the source sits on the canvas: centred, or shifted by the crop.
@@ -487,9 +495,7 @@ class _EditorState extends State<EditorScreen> {
             'ويظهر في الملف المصدَّر'),
         Wrap(spacing: 6, children: [
           for (final e in effectNames.entries)
-            ActionChip(
-                label: Text(e.value),
-                onPressed: () {
+            effectTile(e.key, () {
                   final a = _time();
                   set(() => Store.effects.add({
                         'k': e.key,
@@ -497,7 +503,7 @@ class _EditorState extends State<EditorScreen> {
                         'z': (a + 3000).clamp(0, total).toInt()
                       }));
                   _saveAll();
-                }),
+            }),
         ]),
         for (var i = 0; i < Store.effects.length; i++)
           ListTile(
@@ -514,6 +520,92 @@ class _EditorState extends State<EditorScreen> {
           ),
       ];
     });
+  }
+
+  Future<void> _openColors() async {
+    await player.pause();
+    if (!mounted) return;
+    _remember();
+    const names = ['السطوع', 'التباين', 'التشبع', 'الحرارة', 'الصبغة', 'التلاشي'];
+    const low = [-50.0, 0.5, 0.0, -40.0, -40.0, 0.0];
+    const high = [50.0, 1.5, 2.0, 40.0, 40.0, 60.0];
+    await showPanel(context, (set, c) {
+      void apply(List<double> a) {
+        set(() => clips[selected] = current.withAdjust(a));
+        _saveAll();
+      }
+
+      return [
+        for (var i = 0; i < 6; i++)
+          Row(children: [
+            SizedBox(width: 70, child: Text(names[i])),
+            Expanded(
+              child: Slider(
+                  min: low[i],
+                  max: high[i],
+                  value: current.adjust[i],
+                  onChanged: (v) => apply([...current.adjust]..[i] = v)),
+            ),
+          ]),
+        Wrap(spacing: 8, children: [
+          OutlinedButton(
+              onPressed: () => apply(neutral), child: const Text('إعادة ضبط')),
+          OutlinedButton(
+              onPressed: () {
+                set(() => clips = [
+                      for (final k in clips) k.withAdjust(current.adjust)
+                    ]);
+                _saveAll();
+              },
+              child: const Text('تطبيق على الكل')),
+        ]),
+      ];
+    });
+  }
+
+  Future<void> _openRotate() async {
+    await player.pause();
+    if (!mounted) return;
+    _remember();
+    void turn(StateSetter set, VoidCallback change) {
+      set(change);
+      Store.crop = null;
+      _saveAll();
+    }
+
+    await showPanel(
+        context,
+        (set, c) => [
+              Wrap(spacing: 8, children: [
+                FilledButton.tonalIcon(
+                    icon: const Icon(Icons.rotate_right),
+                    label: const Text('تدوير 90°'),
+                    onPressed: () =>
+                        turn(set, () => Store.turns = (Store.turns + 1) % 4)),
+                FilterChip(
+                    label: const Text('قلب أفقي'),
+                    selected: Store.flipX,
+                    onSelected: (v) => turn(set, () => Store.flipX = v)),
+                FilterChip(
+                    label: const Text('قلب رأسي'),
+                    selected: Store.flipY,
+                    onSelected: (v) => turn(set, () => Store.flipY = v)),
+                FilterChip(
+                    label: const Text('عكس تشغيل المقطع'),
+                    selected: current.reverse,
+                    onSelected: (v) {
+                      set(() => clips[selected] = current.withReverse(v));
+                      _saveAll();
+                    }),
+              ]),
+              const Text('عكس التشغيل يظهر في الملف المصدَّر فقط'),
+            ]);
+  }
+
+  /// Source size after rotation.
+  Size get source {
+    final s = player.value.size;
+    return Store.turns.isOdd ? Size(s.height, s.width) : s;
   }
 
   Future<void> _openTransitions() async {
@@ -707,7 +799,7 @@ class _EditorState extends State<EditorScreen> {
             await player.pause();
             if (mounted) {
               await exportVideo(
-                  context, widget.video, clips, player.value.size);
+                  context, widget.video, clips, source);
             }
           },
         ),
@@ -879,7 +971,7 @@ class _EditorState extends State<EditorScreen> {
                           _card(SingleChildScrollView(
                             child: Column(children: [
                               _later(Icons.open_with, 'تحريك', label: false),
-                              _later(Icons.rotate_right, 'تدوير', label: false),
+                              _button(Icons.rotate_right, 'تدوير وقلب', _openRotate),
                               _button(
                                   cropping ? Icons.check_circle : Icons.crop,
                                   'قص الإطار',
@@ -894,7 +986,7 @@ class _EditorState extends State<EditorScreen> {
                           )),
                           Expanded(
                             child: CropPreview(
-                              source: player.value.size,
+                              source: source,
                               cropping: cropping,
                               video: _frame(),
                               result: text < 0 ? _video() : _textGestures(_video()),
@@ -928,6 +1020,7 @@ class _EditorState extends State<EditorScreen> {
                           _tool(2, Icons.opacity, 'الشفافية'),
                           _tool(3, Icons.layers, 'المقطع'),
                           _open(Icons.volume_up, 'الصوت', _openAudio),
+                          _open(Icons.tune, 'ضبط الألوان', _openColors),
                           _later(Icons.directions_run, 'الحركة'),
                           TextButton.icon(
                               onPressed: _openFilters,

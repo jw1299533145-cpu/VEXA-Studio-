@@ -80,6 +80,45 @@ Future<void> showPanel(BuildContext context,
       ),
     );
 
+const _icons = {
+  'glow': Icons.flare, 'glitch': Icons.broken_image, 'vhs': Icons.videocam, //
+  'oldFilm': Icons.theaters, 'rgbSplit': Icons.filter_b_and_w,
+  'shake': Icons.vibration, 'zoomPulse': Icons.center_focus_strong,
+  'vignette': Icons.vignette, 'filmGrain': Icons.grain,
+  'pixelate': Icons.grid_on, 'mirror': Icons.flip,
+  'kaleidoscope': Icons.hive, 'splitScreen': Icons.grid_view,
+  'wave': Icons.waves, 'strobe': Icons.bolt,
+};
+
+/// A glowing round effect button; each effect gets its own hue.
+Widget effectTile(String key, VoidCallback onTap) {
+  final hue = effectNames.keys.toList().indexOf(key) * 360 / effectNames.length;
+  final color = HSVColor.fromAHSV(1, hue, 0.75, 1).toColor();
+  return InkWell(
+    onTap: onTap,
+    child: SizedBox(
+      width: 70,
+      child: Column(children: [
+        Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: color, width: 1.5),
+            gradient: RadialGradient(
+                colors: [color.withAlpha(150), const Color(0xFF14152B)]),
+            boxShadow: [BoxShadow(color: color.withAlpha(90), blurRadius: 10)],
+          ),
+          child: Icon(_icons[key], color: Colors.white),
+        ),
+        const SizedBox(height: 4),
+        Text(effectNames[key]!,
+            maxLines: 1, style: const TextStyle(fontSize: 10)),
+      ]),
+    ),
+  );
+}
+
 Widget volumeRow(String label, double value, ValueChanged<double> onChanged) =>
     Row(children: [
       SizedBox(width: 90, child: Text(label)),

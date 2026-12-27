@@ -65,6 +65,7 @@ class _TimelineState extends State<Timeline> {
   double _px(int ms) => ms * pps / 1000;
   int _ms(double px) => (px * 1000 / pps).round();
 
+  // A slim, soft marker with a wider invisible touch area.
   Widget _handle(double x, bool left) => Positioned(
         left: x,
         top: 0,
@@ -75,10 +76,17 @@ class _TimelineState extends State<Timeline> {
           onHorizontalDragStart: (_) => widget.onTrimStart(),
           onHorizontalDragUpdate: (d) => widget.onTrim(left, _ms(d.delta.dx)),
           onHorizontalDragEnd: (_) => widget.onTrimEnd(),
-          child: Container(
-            color: Colors.white,
-            child: Icon(left ? Icons.chevron_left : Icons.chevron_right,
-                color: Colors.black, size: 20),
+          child: Align(
+            alignment: left ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: 9,
+              height: 34,
+              decoration: BoxDecoration(
+                  color: Colors.white54,
+                  borderRadius: BorderRadius.circular(4)),
+              child: Icon(left ? Icons.chevron_left : Icons.chevron_right,
+                  color: Colors.black54, size: 9),
+            ),
           ),
         ),
       );
