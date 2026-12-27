@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'catalog.dart';
@@ -41,6 +42,8 @@ Future<void> showFilters(
   required Pick onPick,
   required ValueChanged<double> onStrength,
   required VoidCallback onAll,
+  required VoidCallback onCancel,
+  Uint8List? picture,
 }) async {
   final dir = Directory(
       '${(await getApplicationDocumentsDirectory()).path}/packs');
@@ -113,16 +116,14 @@ Future<void> showFilters(
                           width: 2)),
                   child: ColorFiltered(
                     colorFilter: ColorFilter.matrix(m ?? _identity),
-                    child: const DecoratedBox(
-                      decoration: BoxDecoration(
-                          gradient: LinearGradient(colors: [
-                        Color(0xFF3C8DDE),
-                        Color(0xFFE8B08C),
-                        Color(0xFF5BAA55),
-                        Color(0xFFD9485F),
-                      ])),
-                      child: SizedBox.expand(),
-                    ),
+                    child: picture == null
+                        ? const ColoredBox(
+                            color: Color(0xFF8899AA), child: SizedBox.expand())
+                        : Image.memory(picture,
+                            width: double.infinity,
+                            height: double.infinity,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true),
                   ),
                 ),
                 Text(name,
@@ -166,7 +167,17 @@ Future<void> showFilters(
             ]),
           ),
           Row(children: [
-            const SizedBox(width: 12),
+            IconButton(
+                icon: const Icon(Icons.arrow_back),
+                tooltip: 'رجوع',
+                onPressed: () => Navigator.pop(c)),
+            IconButton(
+                icon: const Icon(Icons.undo),
+                tooltip: 'إلغاء التغيير',
+                onPressed: () {
+                  onCancel();
+                  Navigator.pop(c);
+                }),
             const Text('القوة'),
             Expanded(
               child: Slider(

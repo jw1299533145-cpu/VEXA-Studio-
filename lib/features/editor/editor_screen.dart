@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:pro_video_editor/pro_video_editor.dart' hide ColorFilter;
 import 'dart:ui' as ui show Clip;
 import '../filters/filters.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +17,9 @@ import '../timeline/timeline.dart';
 const panel = Color(0xFF14152B);
 const violet = Color(0xFF8B3DFF), cyan = Color(0xFF38D9FF);
 
+/// One undo step: the clips and the framing together.
+typedef Shot = ({List<Clip> clips, double ratio, Rect? crop});
+
 class EditorScreen extends StatefulWidget {
   const EditorScreen(this.video, this.clips, {super.key});
   final String video;
@@ -27,7 +32,7 @@ class _EditorState extends State<EditorScreen> {
   late final VideoPlayerController player =
       VideoPlayerController.file(File(widget.video));
   late List<Clip> clips = [...widget.clips];
-  final undo = <List<Clip>>[], redo = <List<Clip>>[];
+  final undo = <Shot>[], redo = <Shot>[];
   int selected = 0, tool = 3;
   bool ready = false, failed = false, cropping = false;
   Offset mini = const Offset(8, 8);
@@ -85,8 +90,7 @@ class _EditorState extends State<EditorScreen> {
   void _edit(List<Clip> next) {
     if (identical(next, clips)) return;
     setState(() {
-      undo.add(clips);
-      redo.clear();
+      _remember();
       clips = next;
       selected = selected.clamp(0, clips.length - 1).toInt();
     });
@@ -94,9 +98,19 @@ class _EditorState extends State<EditorScreen> {
     _save();
   }
 
-  void _history(List<List<Clip>> from, List<List<Clip>> to) {
-    to.add(clips);
-    clips = from.removeLast();
+  Shot _shot() => (clips: [...clips], ratio: Store.ratio, crop: Store.crop);
+
+  void _remember() {
+    undo.add(_shot());
+    redo.clear();
+  }
+
+  void _history(List<Shot> from, List<Shot> to) {
+    to.add(_shot());
+    final shot = from.removeLast();
+    clips = [...shot.clips];
+    Store.ratio = shot.ratio;
+    Store.crop = shot.crop;
     _select(selected.clamp(0, clips.length - 1).toInt());
     _save();
   }
@@ -181,13 +195,12 @@ class _EditorState extends State<EditorScreen> {
           min: min,
           max: max,
           activeColor: cyan,
-          onChangeStart: (_) => undo.add([...clips]),
+          onChangeStart: (_) => _remember(),
           onChanged: (v) {
             setState(() => clips[selected] = change(v));
             player.setPlaybackSpeed(current.speed);
           },
           onChangeEnd: (_) {
-            redo.clear();
             _save();
           },
         ),
@@ -289,21 +302,44 @@ class _EditorState extends State<EditorScreen> {
 
   Future<void> _openFilters() async {
     await player.pause();
+    Uint8List? picture;
+    try {
+      picture = (await ProVideoEditor.instance.getThumbnails(ThumbnailConfigs(
+        video: EditorVideo.file(File(widget.video)),
+        outputFormat: ThumbnailFormat.jpeg,
+        timestamps: [Duration(milliseconds: position)],
+        outputSize: const Size(200, 120),
+        boxFit: ThumbnailBoxFit.cover,
+      )))
+          .first;
+    } catch (_) {
+      // Without a frame the tiles stay plain.
+    }
     if (!mounted) return;
-    undo.add([...clips]);
-    redo.clear();
+    var changed = false;
+    void change(VoidCallback apply) {
+      if (!changed) _remember();
+      changed = true;
+      setState(apply);
+    }
+
     await showFilters(
       context,
+      picture: picture,
       selected: current.filter,
       strength: current.strength,
-      onPick: (name, m) => setState(() =>
+      onPick: (name, m) => change(() =>
           clips[selected] = current.withLook(name, m, current.strength)),
-      onStrength: (k) => setState(() => clips[selected] =
+      onStrength: (k) => change(() => clips[selected] =
           current.withLook(current.filter, current.matrix, k)),
-      onAll: () => setState(() => clips = [
+      onAll: () => change(() => clips = [
             for (final c in clips)
               c.withLook(current.filter, current.matrix, current.strength)
           ]),
+      onCancel: () {
+        if (changed) _history(undo, redo);
+        changed = false;
+      },
     );
     _save();
   }
@@ -354,6 +390,7 @@ class _EditorState extends State<EditorScreen> {
       ]);
 
   void _setRatio(double r) {
+    _remember();
     setState(() {
       Store.ratio = r;
       Store.crop = null;
@@ -530,6 +567,7 @@ class _EditorState extends State<EditorScreen> {
                                 Store.crop = r;
                                 Store.ratio = 0;
                               }),
+                              onStart: _remember,
                               onEnd: _save,
                             ),
                           ),
@@ -573,7 +611,7 @@ class _EditorState extends State<EditorScreen> {
                 ]),
               ),
               SizedBox(
-                height: 74,
+                height: 96,
                 child: Row(children: [
                   const SizedBox(
                     width: 56,
@@ -596,17 +634,19 @@ class _EditorState extends State<EditorScreen> {
                       onSelect: _select,
                       onTrimStart: () {
                         player.pause();
-                        undo.add([...clips]);
-                        redo.clear();
+                        _remember();
                       },
                       onTrim: _trim,
                       onTrimEnd: _save,
                     ),
-                    Row(children: [
-                      Expanded(child: _track(Icons.title, 'النص', Colors.orange)),
-                      Expanded(child: _track(Icons.star, 'المؤثرات', Colors.green)),
-                      Expanded(child: _track(Icons.music_note, 'الصوت', Colors.blue)),
-                    ]),
+                    Expanded(
+                      child: ListView(padding: EdgeInsets.zero, children: [
+                        _track(Icons.music_note, 'شريط الصوت', Colors.blue),
+                        _track(Icons.layers, 'شريط الطبقات', Colors.purple),
+                        _track(Icons.auto_awesome, 'شريط الإضافات', Colors.green),
+                        _track(Icons.title, 'شريط النص', Colors.orange),
+                      ]),
+                    ),
                     ]),
                   ),
                   SizedBox(

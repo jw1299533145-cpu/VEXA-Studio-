@@ -25,13 +25,14 @@ class CropPreview extends StatefulWidget {
     required this.video,
     required this.result,
     required this.onChanged,
+    required this.onStart,
     required this.onEnd,
   });
   final Size source;
   final bool cropping;
   final Widget video, result; // whole frame, and cropped frame
   final ValueChanged<Rect> onChanged;
-  final VoidCallback onEnd;
+  final VoidCallback onStart, onEnd;
 
   @override
   State<CropPreview> createState() => _CropState();
@@ -57,6 +58,7 @@ class _CropState extends State<CropPreview> {
             return GestureDetector(
               behavior: HitTestBehavior.opaque,
               onScaleStart: (d) {
+                widget.onStart();
                 start = crop;
                 final p = d.localFocalPoint;
                 bool near(double a, double v) => (a - v).abs() < 34;
