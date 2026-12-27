@@ -4,33 +4,27 @@ import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pro_video_editor/pro_video_editor.dart';
-import '../../core/store.dart';
+import '../editor/crop_preview.dart';
 import '../../models/project.dart';
 import 'export_sheet.dart';
 import '../filters/filters.dart';
 
-/// Centre crop matching the preview, with even dimensions for the encoder.
-ExportTransform? cropFor(Size source, double ratio) {
-  if (ratio == 0 || source.isEmpty) return null;
-  var w = source.width, h = source.height;
-  if (w / h > ratio) {
-    w = h * ratio;
-  } else {
-    h = w / ratio;
-  }
-  final cw = w.floor() & ~1, ch = h.floor() & ~1;
+/// The preview's framing in source pixels, with even dimensions.
+ExportTransform? cropFor(Size source) {
+  final r = effectiveCrop(source);
+  if (source.isEmpty || r == const Rect.fromLTWH(0, 0, 1, 1)) return null;
   return ExportTransform(
-    x: (source.width - cw) ~/ 2,
-    y: (source.height - ch) ~/ 2,
-    width: cw,
-    height: ch,
+    x: (r.left * source.width).floor(),
+    y: (r.top * source.height).floor(),
+    width: (r.width * source.width).floor() & ~1,
+    height: (r.height * source.height).floor() & ~1,
   );
 }
 
 /// Renders the timeline to MP4 (cuts and speed) and saves it to the gallery.
 Future<void> exportVideo(
     BuildContext context, String video, List<Clip> clips, Size size) async {
-  final crop = cropFor(size, Store.ratio);
+  final crop = cropFor(size);
   final w = crop?.width ?? size.width.round();
   final h = crop?.height ?? size.height.round();
   final seconds =

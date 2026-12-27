@@ -9,6 +9,7 @@ import '../../models/project.dart';
 import '../export/export.dart';
 import 'ratio_menu.dart';
 import 'mini_screen.dart';
+import 'crop_preview.dart';
 import '../timeline/timeline.dart';
 
 const panel = Color(0xFF14152B);
@@ -28,7 +29,7 @@ class _EditorState extends State<EditorScreen> {
   late List<Clip> clips = [...widget.clips];
   final undo = <List<Clip>>[], redo = <List<Clip>>[];
   int selected = 0, tool = 3;
-  bool ready = false, failed = false;
+  bool ready = false, failed = false, cropping = false;
   Offset mini = const Offset(8, 8);
 
   int get position => player.value.position.inMilliseconds;
@@ -139,21 +140,37 @@ class _EditorState extends State<EditorScreen> {
       visualDensity: VisualDensity.compact,
       onPressed: onTap);
 
-  Widget _video() => Opacity(
+  Widget _frame() => Opacity(
         opacity: current.opacity,
-        child: FittedBox(
-          fit: BoxFit.cover,
-          clipBehavior: ui.Clip.hardEdge,
-          child: SizedBox(
-              width: player.value.size.width,
-              height: player.value.size.height,
-              child: ColorFiltered(
-                  colorFilter: ColorFilter.matrix(blend(
-                      current.matrix ?? matrixOf(const [0, 1, 1, 0, 0, 0]),
-                      current.strength)),
-                  child: VideoPlayer(player))),
+        child: ColorFiltered(
+          colorFilter: ColorFilter.matrix(blend(
+              current.matrix ?? matrixOf(const [0, 1, 1, 0, 0, 0]),
+              current.strength)),
+          child: VideoPlayer(player),
         ),
       );
+
+  Widget _video() {
+    final size = player.value.size;
+    final r = effectiveCrop(size);
+    return FittedBox(
+      fit: BoxFit.cover,
+      clipBehavior: ui.Clip.hardEdge,
+      child: SizedBox(
+        width: r.width * size.width,
+        height: r.height * size.height,
+        child: Stack(children: [
+          Positioned(
+            left: -r.left * size.width,
+            top: -r.top * size.height,
+            width: size.width,
+            height: size.height,
+            child: _frame(),
+          ),
+        ]),
+      ),
+    );
+  }
 
   Widget _slider(String label, double value, double min, double max,
           Clip Function(double) change) =>
@@ -337,7 +354,10 @@ class _EditorState extends State<EditorScreen> {
       ]);
 
   void _setRatio(double r) {
-    setState(() => Store.ratio = r);
+    setState(() {
+      Store.ratio = r;
+      Store.crop = null;
+    });
     _save();
   }
 
@@ -449,17 +469,6 @@ class _EditorState extends State<EditorScreen> {
                   ? const Text('تعذر فتح هذا الفيديو')
                   : const CircularProgressIndicator()));
     }
-    final ratio = Store.ratio == 0 ? player.value.aspectRatio : Store.ratio;
-    final framed = Center(
-      child: AspectRatio(
-        aspectRatio: ratio,
-        child: Container(
-          foregroundDecoration:
-              BoxDecoration(border: Border.all(color: Colors.white70)),
-          child: _video(),
-        ),
-      ),
-    );
     return Scaffold(
       body: SafeArea(
         child: Directionality(
@@ -499,14 +508,31 @@ class _EditorState extends State<EditorScreen> {
                             child: Column(children: [
                               _later(Icons.open_with, 'تحريك', label: false),
                               _later(Icons.rotate_right, 'تدوير', label: false),
-                              _later(Icons.crop, 'قص الإطار', label: false),
+                              _button(
+                                  cropping ? Icons.check_circle : Icons.crop,
+                                  'قص الإطار',
+                                  () => setState(() => cropping = !cropping)),
+                              _button(Icons.fit_screen, 'إعادة الإطار',
+                                  () => _setRatio(0)),
                               _button(Icons.content_cut, 'تقسيم',
                                   () => _edit(splitClip(clips, selected, position))),
                               _button(Icons.delete_outline, 'حذف',
                                   clips.length < 2 ? null : _delete),
                             ]),
                           )),
-                          Expanded(child: InteractiveViewer(child: framed)),
+                          Expanded(
+                            child: CropPreview(
+                              source: player.value.size,
+                              cropping: cropping,
+                              video: _frame(),
+                              result: _video(),
+                              onChanged: (r) => setState(() {
+                                Store.crop = r;
+                                Store.ratio = 0;
+                              }),
+                              onEnd: _save,
+                            ),
+                          ),
                           SingleChildScrollView(child: _transport(v)),
                         ]),
                       ),
