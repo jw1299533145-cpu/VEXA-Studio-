@@ -6,7 +6,8 @@ typedef ExportChoice = ({int shortSide, int bitrate});
 /// Offers only resolutions the source can fill (no upscaling).
 Future<ExportChoice?> askQuality(
     BuildContext context, int sourceShort, double seconds) {
-  var side = 0, rate = 5000000;
+  // 720p by default: much faster to encode on a phone.
+  var side = sourceShort > 720 ? 720 : 0, rate = 5000000;
   return showDialog<ExportChoice>(
     context: context,
     builder: (c) => StatefulBuilder(builder: (c, set) {

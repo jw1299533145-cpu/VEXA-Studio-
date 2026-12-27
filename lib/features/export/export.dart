@@ -46,21 +46,38 @@ Future<void> exportVideo(
         );
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
+  final task = 'vexa_${DateTime.now().millisecondsSinceEpoch}';
+  VoidCallback cancel = () {};
   showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => const PopScope(
+    builder: (_) => PopScope(
       canPop: false,
       child: AlertDialog(
-        content: Row(children: [
-          CircularProgressIndicator(),
-          SizedBox(width: 20),
-          Expanded(child: Text('جارٍ التصدير، لا تغلق التطبيق')),
-        ]),
+        content: StreamBuilder<ProgressModel>(
+          stream: ProVideoEditor.instance.progressStreamById(task),
+          builder: (_, snap) {
+            final p = snap.data?.progress ?? 0;
+            return Column(mainAxisSize: MainAxisSize.min, children: [
+              LinearProgressIndicator(value: p == 0 ? null : p),
+              const SizedBox(height: 12),
+              Text(p == 0 ? 'جارٍ التجهيز…' : 'جارٍ التصدير ${(p * 100).round()}%'),
+            ]);
+          },
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => cancel(), child: const Text('إلغاء التصدير')),
+        ],
       ),
     ),
   );
+  cancel = () {
+    cancelled = true;
+    ProVideoEditor.instance.cancel(task).catchError((_) {});
+  };
   var message = 'تم حفظ الفيديو في المعرض';
+  var cancelled = false;
   try {
     final dir = await getTemporaryDirectory();
     final out = '${dir.path}/vexa_${DateTime.now().millisecondsSinceEpoch}.mp4';
@@ -92,18 +109,33 @@ Future<void> exportVideo(
     final layers = <ImageLayer>[];
     for (final t in Store.texts) {
       if (outTime(t.end) <= outTime(t.start)) continue;
-      final recorder = ui.PictureRecorder();
-      t.paint(Canvas(recorder), Size(w.toDouble(), h.toDouble()));
-      final image = await recorder.endRecording().toImage(w, h);
-      final png = await image.toByteData(format: ui.ImageByteFormat.png);
-      image.dispose();
-      layers.add(ImageLayer(
-        image: EditorLayerImage.memory(png!.buffer.asUint8List()),
-        startTime: outTime(t.start),
-        endTime: outTime(t.end),
-      ));
+      Future<void> add(double p, Duration from, Duration to) async {
+        final recorder = ui.PictureRecorder();
+        t.paint(Canvas(recorder), Size(w.toDouble(), h.toDouble()), p);
+        final image = await recorder.endRecording().toImage(w, h);
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        layers.add(ImageLayer(
+          image: EditorLayerImage.memory(png!.buffer.asUint8List()),
+          startTime: from,
+          endTime: to,
+        ));
+      }
+
+      var from = outTime(t.start);
+      final to = outTime(t.end);
+      // The entrance animation is baked as short timed frames.
+      if (t.motion != 'none') {
+        const step = Duration(milliseconds: 50);
+        for (var k = 0; k < 10 && from + step < to; k++) {
+          await add(k / 10, from, from + step);
+          from += step;
+        }
+      }
+      await add(1, from, to);
     }
     final data = VideoRenderData(
+      id: task,
       imageLayers: layers,
       colorFilters: looks,
       transform: transform,
@@ -118,11 +150,12 @@ Future<void> exportVideo(
           ),
       ],
     );
+    if (cancelled) throw StateError('cancelled');
     await ProVideoEditor.instance.renderVideoToFile(out, data);
     await Gal.putVideo(out);
     await File(out).delete();
   } catch (e) {
-    message = 'فشل التصدير: $e';
+    message = cancelled ? 'أُلغي التصدير' : 'فشل التصدير: $e';
   }
   navigator.pop();
   messenger.showSnackBar(SnackBar(content: Text(message)));

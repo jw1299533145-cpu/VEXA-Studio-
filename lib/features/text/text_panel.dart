@@ -26,7 +26,11 @@ class TextPanel extends StatelessWidget {
     required this.onEdit,
     required this.onDelete,
     required this.onDone,
+    required this.onLayer,
+    required this.onCopy,
   });
+  final ValueChanged<int> onLayer;
+  final VoidCallback onCopy;
   final TextItem item;
   final int time;
   final VoidCallback onStart, onEdit, onDelete, onDone;
@@ -88,7 +92,8 @@ class TextPanel extends StatelessWidget {
               onPressed: onDone,
               icon: const Icon(Icons.check),
               tooltip: 'تم'),
-          IconButton(
+          if (item.image == null)
+            IconButton(
               onPressed: onEdit,
               icon: const Icon(Icons.edit),
               tooltip: 'تعديل النص'),
@@ -97,6 +102,7 @@ class TextPanel extends StatelessWidget {
               icon: const Icon(Icons.delete_outline),
               tooltip: 'حذف'),
         ]),
+        if (item.image == null) ...[
         Wrap(spacing: 4, children: [
           for (final e in _templates.entries)
             ActionChip(label: Text(e.key), onPressed: () => _apply(e.value)),
@@ -105,7 +111,46 @@ class TextPanel extends StatelessWidget {
         _row('الخلفية', 'b'),
         _row('المحيط', 'l'),
         _row('التوهج', 'g'),
-        _slider('الحجم', 's', item.size, 0.03, 0.4),
+        ],
+        Wrap(children: [
+          IconButton(
+              onPressed: () => onLayer(1),
+              icon: const Icon(Icons.flip_to_front),
+              tooltip: 'للأمام'),
+          IconButton(
+              onPressed: () => onLayer(-1),
+              icon: const Icon(Icons.flip_to_back),
+              tooltip: 'للخلف'),
+          IconButton(
+              onPressed: onCopy,
+              icon: const Icon(Icons.copy),
+              tooltip: 'تكرار'),
+        ]),
+        const Text('حركة الدخول', style: TextStyle(fontSize: 11)),
+        Wrap(spacing: 4, children: [
+          for (final e in const {
+            'none': 'بدون', 'fade': 'تلاشي', 'up': 'صعود', //
+            'side': 'انزلاق', 'zoom': 'تكبير', 'bounce': 'ارتداد',
+          }.entries)
+            ChoiceChip(
+                label: Text(e.value),
+                selected: item.motion == e.key,
+                onSelected: (_) => _apply({'m': e.key})),
+        ]),
+        if (item.motion != 'none')
+          SizedBox(
+            height: 70,
+            child: ClipRect(
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(item.motion),
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 700),
+                builder: (_, value, __) =>
+                    CustomPaint(painter: _Demo(item, value)),
+              ),
+            ),
+          ),
+        _slider('الحجم', 's', item.size, 0.03, item.image == null ? 0.4 : 1),
         _slider('الشفافية', 'o', item.opacity, 0.1, 1),
         _slider('الدوران', 'r', item.angle, -3.14, 3.14),
         Wrap(spacing: 4, children: [
@@ -140,4 +185,21 @@ Future<String?> askText(BuildContext context, [String initial = '']) {
       ],
     ),
   );
+}
+
+class _Demo extends CustomPainter {
+  _Demo(this.item, this.progress);
+  final TextItem item;
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) => item.set({
+        'x': 0.5,
+        'y': 0.5,
+        's': item.image == null ? 0.3 : 0.8,
+        'r': 0.0,
+      }).paint(canvas, size, progress);
+
+  @override
+  bool shouldRepaint(_Demo old) => true;
 }

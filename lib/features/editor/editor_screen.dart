@@ -14,6 +14,8 @@ import 'mini_screen.dart';
 import '../../models/text_item.dart';
 import '../text/text_panel.dart';
 import '../text/text_tools.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'crop_preview.dart';
 import '../timeline/timeline.dart';
 
@@ -42,6 +44,7 @@ class _EditorState extends State<EditorScreen> {
   late List<Clip> clips = [...widget.clips];
   final undo = <Shot>[], redo = <Shot>[];
   int selected = 0, tool = 3;
+  bool tall = true; // expanded timeline lanes
   int text = -1; // selected text layer
   double textSize = 0, textAngle = 0;
   bool ready = false, failed = false, cropping = false;
@@ -60,6 +63,14 @@ class _EditorState extends State<EditorScreen> {
       if (!mounted) return;
       if (clips.isEmpty) clips = [Clip(0, player.value.duration.inMilliseconds)];
       player.addListener(_tick);
+      for (final t in Store.texts) {
+        final path = t.image;
+        if (path != null) {
+          TextItem.load(path).then((_) {
+            if (mounted) setState(() {});
+          }).catchError((_) {});
+        }
+      }
       setState(() => ready = true);
       _select(0);
     }).catchError((_) {
@@ -200,7 +211,8 @@ class _EditorState extends State<EditorScreen> {
           ),
           Positioned.fill(
             child: CustomPaint(
-                painter: TextsPainter(Store.texts, _time(), text)),
+                painter: TextsPainter(
+                    Store.texts, _time(), text, player.value.isPlaying)),
           ),
         ]),
       ),
@@ -284,7 +296,7 @@ class _EditorState extends State<EditorScreen> {
   Widget _track(IconData icon, String name, Color color) => InkWell(
         onTap: () => _soon('مسار $name'),
         child: Container(
-          height: 14,
+          height: 22,
           margin: const EdgeInsets.only(top: 2),
           padding: const EdgeInsets.symmetric(horizontal: 6),
           color: color.withAlpha(60),
@@ -386,6 +398,55 @@ class _EditorState extends State<EditorScreen> {
     _save();
   }
 
+  Future<void> _addImage() async {
+    await player.pause();
+    final x = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (x == null) return;
+    final dir = (await getApplicationDocumentsDirectory()).path;
+    final path = (await File(x.path)
+            .copy('$dir/layer_${DateTime.now().millisecondsSinceEpoch}'))
+        .path;
+    await TextItem.load(path);
+    if (!mounted) return;
+    final total = _before(clips.length);
+    _remember();
+    setState(() {
+      cropping = false;
+      Store.texts = [
+        ...Store.texts,
+        TextItem.create('صورة', _time(), total, 0.35).set({'i': path})
+      ];
+      text = Store.texts.length - 1;
+    });
+    _save();
+  }
+
+  void _moveLayer(int step) {
+    final to = text + step;
+    if (to < 0 || to >= Store.texts.length) return;
+    _remember();
+    setState(() {
+      final next = [...Store.texts];
+      next.insert(to, next.removeAt(text));
+      Store.texts = next;
+      text = to;
+    });
+    _save();
+  }
+
+  void _copyLayer() {
+    _remember();
+    setState(() {
+      final copy = Store.texts[text];
+      Store.texts = [
+        ...Store.texts,
+        copy.set({'y': (copy.y + 0.1).clamp(0.0, 1.0)})
+      ];
+      text = Store.texts.length - 1;
+    });
+    _save();
+  }
+
   void _setText(TextItem item) {
     setState(() => Store.texts = [...Store.texts]..[text] = item);
     _save();
@@ -405,7 +466,8 @@ class _EditorState extends State<EditorScreen> {
               'x': (t.x + d.focalPointDelta.dx / box.maxWidth).clamp(0.0, 1.0),
               'y': (t.y + d.focalPointDelta.dy / box.maxHeight).clamp(0.0, 1.0),
               if (d.pointerCount > 1)
-                's': (textSize * d.scale).clamp(0.03, 0.4),
+                's': (textSize * d.scale)
+                    .clamp(0.03, t.image == null ? 0.4 : 1.0),
               if (d.pointerCount > 1) 'r': textAngle + d.rotation,
             }));
           },
@@ -419,6 +481,8 @@ class _EditorState extends State<EditorScreen> {
         onStart: _remember,
         onChange: _setText,
         onDone: () => setState(() => text = -1),
+        onLayer: _moveLayer,
+        onCopy: _copyLayer,
         onEdit: () async {
           final value = await askText(context, Store.texts[text].text);
           if (value == null || !mounted) return;
@@ -702,16 +766,23 @@ class _EditorState extends State<EditorScreen> {
                 ]),
               ),
               SizedBox(
-                height: 96,
+                height: tall ? 158 : 92,
                 child: Row(children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 56,
-                    child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.movie, color: violet),
-                          Text('الفيديو', style: TextStyle(fontSize: 11)),
-                        ]),
+                    child: InkWell(
+                      onTap: () => setState(() => tall = !tall),
+                      child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(Icons.movie, color: violet),
+                            Icon(tall
+                                ? Icons.keyboard_arrow_down
+                                : Icons.keyboard_arrow_up),
+                            Text(tall ? 'تصغير' : 'توسيع',
+                                style: const TextStyle(fontSize: 11)),
+                          ]),
+                    ),
                   ),
                   Expanded(
                     child: Column(children: [
@@ -732,8 +803,9 @@ class _EditorState extends State<EditorScreen> {
                     ),
                     Expanded(
                       child: ListView(padding: EdgeInsets.zero, children: [
-                        TextTrack(
+                        LayerTrack(
                           items: Store.texts,
+                          pictures: false,
                           total: _before(clips.length),
                           selected: text,
                           onSelect: (i) {
@@ -741,11 +813,21 @@ class _EditorState extends State<EditorScreen> {
                             setState(() => text = i);
                             _seekTimeline(Store.texts[i].start);
                           },
-                          onText: _addText,
-                          onSticker: () => _addText(sticker: true),
+                          buttons: {'+ نص': _addText, '+ ملصق': () => _addText(sticker: true)},
+                        ),
+                        LayerTrack(
+                          items: Store.texts,
+                          pictures: true,
+                          total: _before(clips.length),
+                          selected: text,
+                          onSelect: (i) {
+                            player.pause();
+                            setState(() => text = i);
+                            _seekTimeline(Store.texts[i].start);
+                          },
+                          buttons: {'+ صورة': _addImage},
                         ),
                         _track(Icons.music_note, 'شريط الصوت', Colors.blue),
-                        _track(Icons.layers, 'شريط الطبقات', Colors.purple),
                         _track(Icons.auto_awesome, 'شريط الإضافات', Colors.green),
                                               ]),
                     ),
