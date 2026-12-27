@@ -47,6 +47,7 @@ Future<void> exportVideo(
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context, rootNavigator: true);
   final task = 'vexa_${DateTime.now().millisecondsSinceEpoch}';
+  var cancelled = false;
   VoidCallback cancel = () {};
   showDialog<void>(
     context: context,
@@ -77,7 +78,6 @@ Future<void> exportVideo(
     ProVideoEditor.instance.cancel(task).catchError((_) {});
   };
   var message = 'تم حفظ الفيديو في المعرض';
-  var cancelled = false;
   try {
     final dir = await getTemporaryDirectory();
     final out = '${dir.path}/vexa_${DateTime.now().millisecondsSinceEpoch}.mp4';
