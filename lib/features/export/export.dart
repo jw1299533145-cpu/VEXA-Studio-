@@ -79,7 +79,7 @@ Future<void> exportVideo(
       at = end;
     }
     // Timeline time -> time in the exported video (speed changes it).
-    Duration out(int time) {
+    Duration outTime(int time) {
       var before = 0, result = 0.0;
       for (final c in clips) {
         final part = min(max(time - before, 0), c.length);
@@ -91,7 +91,7 @@ Future<void> exportVideo(
 
     final layers = <ImageLayer>[];
     for (final t in Store.texts) {
-      if (out(t.end) <= out(t.start)) continue;
+      if (outTime(t.end) <= outTime(t.start)) continue;
       final recorder = ui.PictureRecorder();
       t.paint(Canvas(recorder), Size(w.toDouble(), h.toDouble()));
       final image = await recorder.endRecording().toImage(w, h);
@@ -99,8 +99,8 @@ Future<void> exportVideo(
       image.dispose();
       layers.add(ImageLayer(
         image: EditorLayerImage.memory(png!.buffer.asUint8List()),
-        startTime: out(t.start),
-        endTime: out(t.end),
+        startTime: outTime(t.start),
+        endTime: outTime(t.end),
       ));
     }
     final data = VideoRenderData(
