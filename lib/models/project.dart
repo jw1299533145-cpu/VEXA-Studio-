@@ -9,6 +9,9 @@ class Clip {
       this.strength = 1,
       this.volume = 1,
       this.transition,
+      this.span = 600,
+      this.way = 'left',
+      this.ease = 'easeInOut',
       this.adjust = neutral,
       this.reverse = false});
   final int start, end; // milliseconds in the source file
@@ -17,6 +20,8 @@ class Clip {
   final List<double>? matrix;
   final List<double> adjust;
   final bool reverse;
+  final int span; // transition milliseconds
+  final String way, ease;
   int get length => end - start;
   bool get adjusted =>
       List.generate(6, (i) => adjust[i] != neutral[i]).contains(true);
@@ -40,6 +45,7 @@ class Clip {
         's': start, 'e': end, 'v': speed, 'o': opacity, //
         'f': filter, 'm': matrix, 'k': strength,
         'u': volume, 't': transition, 'j': adjust, 'r': reverse,
+        'n': span, 'd': way, 'c': ease,
       };
 
   factory Clip.fromJson(Map<String, dynamic> j) {
@@ -54,6 +60,9 @@ class Clip {
         strength: number('k'),
         volume: number('u'),
         transition: j['t'],
+        span: j['n'] as int? ?? 600,
+        way: j['d'] as String? ?? 'left',
+        ease: j['c'] as String? ?? 'easeInOut',
         adjust: list(j['j']) ?? neutral,
         reverse: j['r'] == true);
   }

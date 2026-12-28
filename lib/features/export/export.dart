@@ -10,6 +10,7 @@ import '../editor/crop_preview.dart';
 import '../../models/project.dart';
 import 'export_sheet.dart';
 import '../extras/extras.dart';
+import '../extras/transitions.dart';
 import '../filters/filters.dart';
 
 /// The preview's framing in source pixels, with even dimensions.
@@ -112,7 +113,7 @@ Future<void> exportVideo(
           endTime: Duration(milliseconds: end.round()),
         ));
       }
-      at = end;
+      at = end - (c == clips.last ? 0 : overlapOf(c));
     }
     // Timeline time -> time in the exported video (speed changes it).
     Duration outTime(int time) {
@@ -120,6 +121,10 @@ Future<void> exportVideo(
       for (final c in clips) {
         final part = min(max(time - before, 0), c.length);
         result += part / c.speed;
+        // Overlapping transitions pull everything after them earlier.
+        if (time > before + c.length && c != clips.last) {
+          result -= overlapOf(c);
+        }
         before += c.length;
       }
       return Duration(milliseconds: result.round());
@@ -186,7 +191,7 @@ Future<void> exportVideo(
             playbackSpeed: c.speed,
             reverseVideo: c.reverse,
             volume: c.volume,
-            transition: transitionOf(c.transition),
+            transition: transitionOf(c),
           ),
       ],
     );

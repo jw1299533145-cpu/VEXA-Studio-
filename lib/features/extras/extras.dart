@@ -30,21 +30,6 @@ VideoEffect effectOf(String key, Duration from, Duration to) => switch (key) {
       _ => VideoEffect.strobe(startTime: from, endTime: to),
     };
 
-const transitionNames = {
-  'dissolve': 'تلاشي', 'fadeToBlack': 'إلى الأسود', //
-  'fadeToWhite': 'إلى الأبيض', 'slide': 'انزلاق', 'push': 'دفع',
-  'wipe': 'مسح', 'zoomIn': 'تقريب', 'zoomOut': 'إبعاد', 'spin': 'دوران',
-  'whipPan': 'خطف', 'blur': 'ضبابي', 'glitch': 'تشويش', 'flash': 'وميض',
-  'iris': 'عدسة',
-};
-
-ClipTransition? transitionOf(String? key) => key == null
-    ? null
-    : ClipTransition(
-        type: ClipTransitionType.values.byName(key),
-        duration: const Duration(milliseconds: 500),
-      );
-
 Future<void> pickMusic() async {
   final file = await openFile(acceptedTypeGroups: const [
     XTypeGroup(label: 'audio', mimeTypes: ['audio/*'])

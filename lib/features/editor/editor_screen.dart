@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:pro_video_editor/pro_video_editor.dart' hide ColorFilter;
@@ -18,6 +20,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'crop_preview.dart';
 import '../extras/extras.dart';
+import '../extras/transitions.dart';
 import '../timeline/timeline.dart';
 
 const panel = Color(0xFF14152B);
@@ -46,6 +49,8 @@ class _EditorState extends State<EditorScreen> {
   final undo = <Shot>[], redo = <Shot>[];
   int selected = 0, tool = 3;
   VideoPlayerController? music;
+  Widget? passing; // transition playing over the preview
+  Timer? passTimer;
   bool tall = true; // expanded timeline lanes
   int text = -1; // selected text layer
   double textSize = 0, textAngle = 0;
@@ -88,6 +93,7 @@ class _EditorState extends State<EditorScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     player.dispose();
     music?.dispose();
+    passTimer?.cancel();
     super.dispose();
   }
 
@@ -97,8 +103,10 @@ class _EditorState extends State<EditorScreen> {
     if (position < current.end - 30) return;
     if (selected + 1 < clips.length) {
       final wasPlaying = player.value.isPlaying;
+      final leaving = current;
       _select(selected + 1);
       if (wasPlaying) player.play();
+      if (wasPlaying && leaving.transition != null) _playTransition(leaving);
     } else if (player.value.isPlaying) {
       player.pause();
     }
@@ -314,7 +322,11 @@ class _EditorState extends State<EditorScreen> {
       );
 
   void _delete() {
-    _edit([...clips]..removeAt(selected));
+    final next = [...clips];
+    if (selected > 0) {
+      next[selected - 1] = next[selected - 1].withTransition(null);
+    }
+    _edit(next..removeAt(selected));
     _select(selected);
   }
 
@@ -608,32 +620,94 @@ class _EditorState extends State<EditorScreen> {
     return Store.turns.isOdd ? Size(s.height, s.width) : s;
   }
 
-  Future<void> _openTransitions() async {
+  final frameCache = <String, List<Uint8List>>{};
+
+  Future<List<Uint8List>> _frames(Clip a, Clip b) async {
+    final key = '${a.end}-${b.start}';
+    final cached = frameCache[key];
+    if (cached != null) return cached;
+    try {
+      return frameCache[key] =
+          await ProVideoEditor.instance.getThumbnails(ThumbnailConfigs(
+        video: EditorVideo.file(File(widget.video)),
+        outputFormat: ThumbnailFormat.jpeg,
+        timestamps: [
+          Duration(milliseconds: a.end - 100),
+          Duration(milliseconds: b.start)
+        ],
+        outputSize: const Size(320, 180),
+        boxFit: ThumbnailBoxFit.cover,
+      ));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _playTransition(Clip c) async {
+    final at = clips.indexOf(c);
+    if (at < 0 || at >= clips.length - 1) return;
+    final frames = await _frames(c, clips[at + 1]);
+    if (!mounted) return;
+    setState(() => passing = TransitionView(
+        key: UniqueKey(),
+        type: c.transition!,
+        way: c.way,
+        span: c.span,
+        frames: frames,
+        loop: false));
+    passTimer?.cancel();
+    passTimer = Timer(Duration(milliseconds: c.span), () {
+      if (mounted) setState(() => passing = null);
+    });
+  }
+
+  /// Plays from just before the joint so the transition can be seen.
+  Future<void> _preview(int i) async {
+    _select(i);
+    final from = (current.end - 1200).clamp(current.start, current.end);
+    await player.seekTo(Duration(milliseconds: from.toInt()));
+    await player.play();
+  }
+
+  Future<void> _openTransitions([int? joint]) async {
     await player.pause();
     if (!mounted) return;
-    if (selected >= clips.length - 1) {
+    final i = joint ?? selected;
+    if (i >= clips.length - 1) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('قسّم الفيديو وحدد مقطعاً قبل الأخير')));
+          content: Text('قسّم الفيديو أولاً، ثم اضغط المربع بين المقطعين')));
       return;
     }
+    _select(i);
+    final a = clips[i], b = clips[i + 1];
+    final frames = await _frames(a, b);
+    if (!mounted) return;
     _remember();
-    await showPanel(
-        context,
-        (set, c) => [
-              Text('الانتقال من المقطع ${selected + 1} إلى ${selected + 2}، '
-                  'ويظهر في الملف المصدَّر'),
-              Wrap(spacing: 6, children: [
-                for (final e in {null: 'بدون', ...transitionNames}.entries)
-                  ChoiceChip(
-                      label: Text(e.value),
-                      selected: current.transition == e.key,
-                      onSelected: (_) {
-                        set(() =>
-                            clips[selected] = current.withTransition(e.key));
-                        _saveAll();
-                      }),
-              ]),
+    final shortest = min(a.length / a.speed, b.length / b.speed);
+    await showTransitions(
+      context,
+      clip: a,
+      maxSpan: (shortest / 2).clamp(300, 2000).toInt(),
+      frames: frames,
+      onChange: (c) {
+        setState(() => clips[i] = c);
+        _save();
+      },
+      onAll: (c) {
+        setState(() => clips = [
+              for (final k in clips)
+                Clip.fromJson({
+                  ...k.toJson(),
+                  't': c.transition,
+                  'n': c.span,
+                  'd': c.way,
+                  'c': c.ease,
+                })
             ]);
+        _save();
+      },
+    );
+    if (mounted && clips[i].transition != null) await _preview(i);
   }
 
   Widget _lane(IconData icon, String label, Color color, VoidCallback onTap) =>
@@ -989,7 +1063,11 @@ class _EditorState extends State<EditorScreen> {
                               source: source,
                               cropping: cropping,
                               video: _frame(),
-                              result: text < 0 ? _video() : _textGestures(_video()),
+                              result: Stack(fit: StackFit.expand, children: [
+                                text < 0 ? _video() : _textGestures(_video()),
+                                if (passing != null)
+                                  IgnorePointer(child: passing),
+                              ]),
                               onChanged: (r) {
                                 if (boxed && !cropping) return;
                                 setState(() {
@@ -1027,7 +1105,7 @@ class _EditorState extends State<EditorScreen> {
                               icon: const Icon(Icons.filter_vintage, color: cyan),
                               label: const Text('الفلاتر')),
                           _open(Icons.auto_awesome, 'التأثيرات', _openEffects),
-                          _open(Icons.swap_horiz, 'الانتقالات', _openTransitions),
+                          _open(Icons.swap_horiz, 'الانتقالات', () => _openTransitions()),
                         ]),
                         const SizedBox(height: 6),
                         MiniScreen(child: _video()),
@@ -1077,6 +1155,7 @@ class _EditorState extends State<EditorScreen> {
                       },
                       onTrim: _trim,
                       onTrimEnd: _save,
+                      onTransition: _openTransitions,
                     ),
                     Expanded(
                       child: ListView(padding: EdgeInsets.zero, children: [
@@ -1136,7 +1215,7 @@ class _EditorState extends State<EditorScreen> {
                         _later(Icons.wb_sunny, 'إضاءة'),
                         _later(Icons.view_in_ar, '3D'),
                         _later(Icons.zoom_out_map, 'زوم ديناميكي'),
-                        _open(Icons.swap_horiz, 'انتقال', _openTransitions),
+                        _open(Icons.swap_horiz, 'انتقال', () => _openTransitions()),
                       ],
                     )),
                   ),

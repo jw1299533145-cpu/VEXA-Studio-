@@ -19,7 +19,9 @@ class Timeline extends StatefulWidget {
     required this.onTrimStart,
     required this.onTrim,
     required this.onTrimEnd,
+    required this.onTransition,
   });
+  final ValueChanged<int> onTransition;
   final String video;
   final int duration, selected, time;
   final List<Clip> clips;
@@ -99,6 +101,30 @@ class _TimelineState extends State<Timeline> {
           final origin = centre - _px(widget.time);
           final items = <Widget>[], handles = <Widget>[];
           var x = origin;
+          final joints = <Widget>[];
+          var edge = origin;
+          for (var i = 0; i < widget.clips.length - 1; i++) {
+            edge += _px(widget.clips[i].length);
+            if (edge < -20 || edge > box.maxWidth + 20) continue;
+            final on = widget.clips[i].transition != null;
+            joints.add(Positioned(
+              left: edge - 15,
+              top: 13,
+              width: 30,
+              height: 30,
+              child: GestureDetector(
+                onTap: () => widget.onTransition(i),
+                child: Container(
+                  decoration: BoxDecoration(
+                      color: on ? const Color(0xFF38D9FF) : Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFF8B3DFF), width: 2)),
+                  child: Icon(on ? Icons.auto_awesome_motion : Icons.add,
+                      size: 18, color: Colors.black),
+                ),
+              ),
+            ));
+          }
           for (var i = 0; i < widget.clips.length; i++) {
             final c = widget.clips[i], w = _px(c.length), left = x;
             x += w;
@@ -174,6 +200,7 @@ class _TimelineState extends State<Timeline> {
               child: Stack(children: [
                 ...items,
                 ...handles,
+                ...joints,
                 Positioned(
                   left: centre - 1,
                   top: 0,
