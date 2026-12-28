@@ -78,6 +78,42 @@ class TextItem {
     final r = size * frame.height / 2;
     final border = (Offset.zero & frame).deflate(frame.shortestSide * 0.04);
     switch (shape) {
+      case 'neon':
+        for (var i = 3; i > 0; i--) {
+          canvas.drawRRect(
+              RRect.fromRectAndRadius(border, Radius.circular(r / 4)),
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = line.strokeWidth * i * i / 2
+                ..color = line.color.withAlpha(255 ~/ (i * i)));
+        }
+      case 'film':
+        final h = frame.height * 0.09;
+        for (final top in [0.0, frame.height - h]) {
+          canvas.drawRect(Rect.fromLTWH(0, top, frame.width, h),
+              Paint()..color = const Color(0xFF000000));
+          for (var x = 0.0; x < frame.width; x += h) {
+            canvas.drawRect(
+                Rect.fromLTWH(x + h / 4, top + h / 4, h / 2, h / 2), full);
+          }
+        }
+      case 'polaroid':
+        final side = frame.shortestSide * 0.05;
+        canvas.drawPath(
+            Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(Offset.zero & frame)
+              ..addRect(Rect.fromLTRB(side, side, frame.width - side,
+                  frame.height - side * 3.5)),
+            full);
+      case 'rounded':
+        canvas.drawPath(
+            Path()
+              ..fillType = PathFillType.evenOdd
+              ..addRect(Offset.zero & frame)
+              ..addRRect(RRect.fromRectAndRadius(
+                  border, Radius.circular(frame.shortestSide * 0.12))),
+            full);
       case 'frame':
         canvas.drawRect(border, line);
       case 'double':
@@ -121,6 +157,86 @@ class TextItem {
             ..cubicTo(-r * 2, -r * 0.3, -r * 0.6, -r * 1.4, 0, -r * 0.4)
             ..cubicTo(r * 0.6, -r * 1.4, r * 2, -r * 0.3, 0, r);
           canvas.drawPath(path, full);
+        } else if (const ['triangle', 'diamond', 'pentagon', 'hexagon']
+            .contains(shape)) {
+          final n = {'triangle': 3, 'diamond': 4, 'pentagon': 5}[shape] ?? 6;
+          path.addPolygon([
+            for (var i = 0; i < n; i++)
+              Offset.fromDirection(i * 6.28318 / n - 1.5708, r)
+          ], true);
+          canvas.drawPath(path, full);
+        } else if (shape == 'burst') {
+          path.addPolygon([
+            for (var i = 0; i < 32; i++)
+              Offset.fromDirection(i * 6.28318 / 32, i.isEven ? r : r * 0.72)
+          ], true);
+          canvas.drawPath(path, full);
+        } else if (shape == 'moon') {
+          canvas.drawPath(
+              Path.combine(
+                  PathOperation.difference,
+                  Path()..addOval(Rect.fromCircle(center: Offset.zero, radius: r)),
+                  Path()
+                    ..addOval(Rect.fromCircle(
+                        center: Offset(r * 0.45, -r * 0.25), radius: r * 0.85))),
+              full);
+        } else if (shape == 'drop') {
+          path
+            ..moveTo(0, -r)
+            ..cubicTo(r * 1.2, r * 0.3, r * 0.6, r, 0, r)
+            ..cubicTo(-r * 0.6, r, -r * 1.2, r * 0.3, 0, -r);
+          canvas.drawPath(path, full);
+        } else if (shape == 'bolt') {
+          path.addPolygon([
+            Offset(r * 0.2, -r), Offset(-r * 0.6, r * 0.15), //
+            Offset(0, r * 0.15), Offset(-r * 0.2, r),
+            Offset(r * 0.6, -r * 0.15), Offset(0, -r * 0.15)
+          ], true);
+          canvas.drawPath(path, full);
+        } else if (shape == 'cross' || shape == 'check') {
+          path.addPolygon(
+              shape == 'check'
+                  ? [Offset(-r, 0), Offset(-r / 3, r * 0.7), Offset(r, -r * 0.7)]
+                  : [Offset(-r, -r), Offset(r, r)],
+              false);
+          if (shape == 'cross') {
+            path
+              ..moveTo(r, -r)
+              ..lineTo(-r, r);
+          }
+          canvas.drawPath(
+              path,
+              line
+                ..strokeWidth = r / 3
+                ..strokeCap = StrokeCap.round);
+        } else if (shape == 'bubble') {
+          path
+            ..addRRect(RRect.fromRectAndRadius(
+                Rect.fromLTRB(-r * 1.3, -r, r * 1.3, r * 0.5),
+                Radius.circular(r / 2)))
+            ..addPolygon([
+              Offset(-r / 2, r * 0.4),
+              Offset(-r * 0.8, r),
+              Offset(0, r * 0.4)
+            ], true);
+          canvas.drawPath(path, full);
+        } else if (shape == 'cloud') {
+          for (final (x, y, s) in const [
+            (-0.6, 0.15, 0.55),
+            (0.0, -0.2, 0.75),
+            (0.65, 0.15, 0.55),
+            (0.0, 0.3, 0.6)
+          ]) {
+            canvas.drawCircle(Offset(x * r, y * r), s * r, full);
+          }
+        } else if (shape == 'confetti') {
+          for (var i = 0; i < 40; i++) {
+            canvas.drawCircle(
+                Offset.fromDirection(i * 2.4, r * 2 * (i % 9 + 1) / 9),
+                r * (i % 3 + 1) / 16,
+                Paint()
+                  ..color = HSVColor.fromAHSV(1, (i * 47 % 360).toDouble(), 0.8, 1).toColor());
+          }
         } else if (shape == 'arrow') {
           path.addPolygon([
             Offset(-r, -r / 3), Offset(0, -r / 3), Offset(0, -r), //

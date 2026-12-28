@@ -22,6 +22,7 @@ import 'crop_preview.dart';
 import '../extras/extras.dart';
 import '../extras/transitions.dart';
 import '../library/library.dart';
+import '../extras/effect_preview.dart';
 import '../timeline/timeline.dart';
 
 const panel = Color(0xFF14152B);
@@ -236,7 +237,10 @@ class _EditorState extends State<EditorScreen> {
             top: top,
             width: size.width,
             height: size.height,
-            child: _frame(),
+            child: EffectPreview(keys_: [
+              for (final e in Store.effects)
+                if (_time() >= e['a'] && _time() < e['z']) e['k'] as String
+            ], child: _frame()),
           ),
           Positioned.fill(
             child: CustomPaint(
@@ -505,7 +509,7 @@ class _EditorState extends State<EditorScreen> {
       final total = _before(clips.length);
       return [
         const Text('المؤثر يبدأ من موضع التشغيل لمدة 3 ثوانٍ، '
-            'ويظهر في الملف المصدَّر'),
+            'ويظهر في المعاينة بشكل تقريبي'),
         Wrap(spacing: 6, children: [
           for (final e in effectNames.entries)
             effectTile(e.key, () {
@@ -516,6 +520,8 @@ class _EditorState extends State<EditorScreen> {
                         'z': (a + 3000).clamp(0, total).toInt()
                       }));
                   _saveAll();
+                  Navigator.pop(c);
+                  player.play();
             }),
         ]),
         for (var i = 0; i < Store.effects.length; i++)
@@ -784,6 +790,14 @@ class _EditorState extends State<EditorScreen> {
     _save();
   }
 
+  void _addEffect(String key) {
+    final total = _before(clips.length), a = _time();
+    Store.effects
+        .add({'k': key, 'a': a, 'z': (a + 3000).clamp(0, total).toInt()});
+    _saveAll();
+    player.play();
+  }
+
   Widget _nav(IconData icon, String label, VoidCallback onTap) => InkWell(
         onTap: onTap,
         child: Padding(
@@ -817,7 +831,21 @@ class _EditorState extends State<EditorScreen> {
   Future<void> _applyTemplate() async {
     await player.pause();
     if (!mounted) return;
-    final t = await askTemplate(context);
+    Uint8List? picture;
+    try {
+      picture = (await ProVideoEditor.instance.getThumbnails(ThumbnailConfigs(
+        video: EditorVideo.file(File(widget.video)),
+        outputFormat: ThumbnailFormat.jpeg,
+        timestamps: [Duration(milliseconds: position)],
+        outputSize: const Size(320, 240),
+        boxFit: ThumbnailBoxFit.cover,
+      )))
+          .first;
+    } catch (_) {
+      // The cards fall back to a plain colour.
+    }
+    if (!mounted) return;
+    final t = await askTemplate(context, picture);
     if (t == null || !mounted) return;
     _remember();
     final total = _before(clips.length);
@@ -916,7 +944,7 @@ class _EditorState extends State<EditorScreen> {
             children: [
               TextSpan(text: 'VEXA '),
               TextSpan(text: 'Studio', style: TextStyle(color: violet)),
-              TextSpan(text: '  0.20.0', style: TextStyle(fontSize: 10)),
+              TextSpan(text: '  0.21.0', style: TextStyle(fontSize: 10)),
             ])),
         const Spacer(),
         _button(Icons.undo, 'تراجع',
@@ -1272,12 +1300,12 @@ class _EditorState extends State<EditorScreen> {
                       childAspectRatio: 1.7,
                       padding: const EdgeInsets.all(2),
                       children: [
-                        _open(Icons.auto_awesome, 'مؤثرات', _openEffects),
-                        _later(Icons.blur_on, 'ضبابية'),
-                        _later(Icons.wb_sunny, 'إضاءة'),
-                        _later(Icons.view_in_ar, '3D'),
-                        _later(Icons.zoom_out_map, 'زوم ديناميكي'),
-                        _open(Icons.swap_horiz, 'انتقال', () => _openTransitions()),
+                        _nav(Icons.auto_awesome, 'كل المؤثرات', _openEffects),
+                        _nav(Icons.grid_on, 'بكسلة', () => _addEffect('pixelate')),
+                        _nav(Icons.flare, 'توهج', () => _addEffect('glow')),
+                        _nav(Icons.hive, 'مشكال', () => _addEffect('kaleidoscope')),
+                        _nav(Icons.center_focus_strong, 'نبض زوم', () => _addEffect('zoomPulse')),
+                        _nav(Icons.swap_horiz, 'انتقال', () => _openTransitions()),
                       ],
                     )),
                   ),
