@@ -623,7 +623,7 @@ class _EditorState extends State<EditorScreen> {
   final frameCache = <String, List<Uint8List>>{};
 
   Future<List<Uint8List>> _frames(Clip a, Clip b) async {
-    final key = '${a.end}-${b.start}';
+    final key = '${a.start}-${a.end}-${b.start}-${b.end}';
     final cached = frameCache[key];
     if (cached != null) return cached;
     try {
@@ -632,8 +632,8 @@ class _EditorState extends State<EditorScreen> {
         video: EditorVideo.file(File(widget.video)),
         outputFormat: ThumbnailFormat.jpeg,
         timestamps: [
-          Duration(milliseconds: a.end - 100),
-          Duration(milliseconds: b.start)
+          Duration(milliseconds: (a.start + a.end) ~/ 2),
+          Duration(milliseconds: (b.start + b.end) ~/ 2)
         ],
         outputSize: const Size(320, 180),
         boxFit: ThumbnailBoxFit.cover,
@@ -855,6 +855,7 @@ class _EditorState extends State<EditorScreen> {
             children: [
               TextSpan(text: 'VEXA '),
               TextSpan(text: 'Studio', style: TextStyle(color: violet)),
+              TextSpan(text: '  0.19.1', style: TextStyle(fontSize: 10)),
             ])),
         const Spacer(),
         _button(Icons.undo, 'تراجع',
