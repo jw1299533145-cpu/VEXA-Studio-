@@ -241,9 +241,23 @@ Future<void> showTransitions(
           SizedBox(
             height: 84,
             child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (final e in {'': 'بدون', ...groups[group]!}.entries)
+              for (final e in {
+                '': 'بدون',
+                for (final g in groups[group]!.entries)
+                  if (_directed.contains(g.key))
+                    for (final w in const {'left': '←', 'right': '→', 'up': '↑', 'down': '↓'}.entries)
+                      '${g.key}:${w.key}': '${g.value} ${w.value}'
+                  else
+                    g.key: g.value
+              }.entries)
                 GestureDetector(
-                  onTap: () => apply({'t': e.key.isEmpty ? null : e.key}),
+                  onTap: () {
+                    final part = e.key.split(':');
+                    apply({
+                      't': e.key.isEmpty ? null : part[0],
+                      if (part.length > 1) 'd': part[1],
+                    });
+                  },
                   child: Container(
                     width: 96,
                     margin: const EdgeInsets.all(3),
@@ -254,15 +268,16 @@ Future<void> showTransitions(
                         foregroundDecoration: BoxDecoration(
                             border: Border.all(
                                 width: 2,
-                                color: (current.transition ?? '') == e.key
+                                color: (current.transition ?? '') == e.key ||
+                                        '${current.transition}:${current.way}' == e.key
                                     ? const Color(0xFF38D9FF)
                                     : Colors.transparent)),
                         child: e.key.isEmpty
                             ? const Icon(Icons.block)
                             : TransitionView(
-                                key: ValueKey('${e.key}${current.way}'),
-                                type: e.key,
-                                way: current.way,
+                                key: ValueKey(e.key),
+                                type: e.key.split(':')[0],
+                                way: e.key.split(':').last,
                                 span: 1200,
                                 frames: frames),
                       ),

@@ -21,6 +21,7 @@ import 'package:path_provider/path_provider.dart';
 import 'crop_preview.dart';
 import '../extras/extras.dart';
 import '../extras/transitions.dart';
+import '../library/library.dart';
 import '../timeline/timeline.dart';
 
 const panel = Color(0xFF14152B);
@@ -783,7 +784,65 @@ class _EditorState extends State<EditorScreen> {
     _save();
   }
 
+  Widget _nav(IconData icon, String label, VoidCallback onTap) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(children: [
+            Icon(icon, size: 20, color: cyan),
+            Text(label, style: const TextStyle(fontSize: 9)),
+          ]),
+        ),
+      );
+
+  Future<void> _addShape() async {
+    await player.pause();
+    if (!mounted) return;
+    final picked = await askShape(context);
+    if (picked == null || !mounted) return;
+    final total = _before(clips.length);
+    _remember();
+    setState(() {
+      cropping = false;
+      Store.texts = [
+        ...Store.texts,
+        TextItem.create(shapeNames[picked.$1]!, _time(), total, 0.15)
+            .set({'p': picked.$1, 'c': picked.$2})
+      ];
+      text = Store.texts.length - 1;
+    });
+    _save();
+  }
+
+  Future<void> _applyTemplate() async {
+    await player.pause();
+    if (!mounted) return;
+    final t = await askTemplate(context);
+    if (t == null || !mounted) return;
+    _remember();
+    final total = _before(clips.length);
+    setState(() {
+      clips = styled(clips, t);
+      text = -1;
+      Store.texts = [...Store.texts, ...layersOf(t, total)];
+      final effect = t.effect;
+      if (effect != null) {
+        Store.effects.add({'k': effect, 'a': 0, 'z': total});
+      }
+    });
+    _save();
+  }
+
+  void _key(bool add) {
+    _remember();
+    final item = Store.texts[text];
+    setState(() => Store.texts = [...Store.texts]
+      ..[text] = add ? item.at(_time()).keyed(_time()) : item.set({'k': []}));
+    _save();
+  }
+
   void _setText(TextItem item) {
+    if (item.keys.isNotEmpty) item = item.keyed(_time());
     setState(() => Store.texts = [...Store.texts]..[text] = item);
     _save();
   }
@@ -793,11 +852,12 @@ class _EditorState extends State<EditorScreen> {
         builder: (_, box) => GestureDetector(
           onScaleStart: (_) {
             _remember();
-            textSize = Store.texts[text].size;
-            textAngle = Store.texts[text].angle;
+            final now = Store.texts[text].at(_time());
+            textSize = now.size;
+            textAngle = now.angle;
           },
           onScaleUpdate: (d) {
-            final t = Store.texts[text];
+            final t = Store.texts[text].at(_time());
             _setText(t.set({
               'x': (t.x + d.focalPointDelta.dx / box.maxWidth).clamp(0.0, 1.0),
               'y': (t.y + d.focalPointDelta.dy / box.maxHeight).clamp(0.0, 1.0),
@@ -812,13 +872,14 @@ class _EditorState extends State<EditorScreen> {
       );
 
   Widget _textPanel() => TextPanel(
-        item: Store.texts[text],
+        item: Store.texts[text].at(_time()),
         time: _time(),
         onStart: _remember,
         onChange: _setText,
         onDone: () => setState(() => text = -1),
         onLayer: _moveLayer,
         onCopy: _copyLayer,
+        onKey: _key,
         onEdit: () async {
           final value = await askText(context, Store.texts[text].text);
           if (value == null || !mounted) return;
@@ -855,7 +916,7 @@ class _EditorState extends State<EditorScreen> {
             children: [
               TextSpan(text: 'VEXA '),
               TextSpan(text: 'Studio', style: TextStyle(color: violet)),
-              TextSpan(text: '  0.19.1', style: TextStyle(fontSize: 10)),
+              TextSpan(text: '  0.20.0', style: TextStyle(fontSize: 10)),
             ])),
         const Spacer(),
         _button(Icons.undo, 'تراجع',
@@ -1030,8 +1091,8 @@ class _EditorState extends State<EditorScreen> {
                         Expanded(
                           child: SingleChildScrollView(
                             child: Column(children: [
-                              _later(Icons.movie_filter, 'قوالب جاهزة'),
-                              _later(Icons.star, 'مكتبة العناصر'),
+                              _nav(Icons.movie_filter, 'قوالب جاهزة', _applyTemplate),
+                              _nav(Icons.star, 'مكتبة العناصر', _addShape),
                               _later(Icons.view_in_ar, 'أدوات AI'),
                               _later(Icons.cloud_upload, 'السحابة'),
                             ]),
@@ -1170,7 +1231,7 @@ class _EditorState extends State<EditorScreen> {
                             setState(() => text = i);
                             _seekTimeline(Store.texts[i].start);
                           },
-                          buttons: {'+ نص': _addText, '+ ملصق': () => _addText(sticker: true)},
+                          buttons: {'+ نص': _addText, '+ ملصق': () => _addText(sticker: true), '+ عنصر': _addShape},
                         ),
                         LayerTrack(
                           items: Store.texts,

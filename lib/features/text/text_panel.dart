@@ -28,7 +28,9 @@ class TextPanel extends StatelessWidget {
     required this.onDone,
     required this.onLayer,
     required this.onCopy,
+    required this.onKey,
   });
+  final ValueChanged<bool> onKey; // true adds, false clears
   final ValueChanged<int> onLayer;
   final VoidCallback onCopy;
   final TextItem item;
@@ -92,7 +94,7 @@ class TextPanel extends StatelessWidget {
               onPressed: onDone,
               icon: const Icon(Icons.check),
               tooltip: 'تم'),
-          if (item.image == null)
+          if (item.image == null && item.shape == null)
             IconButton(
               onPressed: onEdit,
               icon: const Icon(Icons.edit),
@@ -102,7 +104,7 @@ class TextPanel extends StatelessWidget {
               icon: const Icon(Icons.delete_outline),
               tooltip: 'حذف'),
         ]),
-        if (item.image == null) ...[
+        if (item.image == null && item.shape == null) ...[
         Wrap(spacing: 4, children: [
           for (final e in _templates.entries)
             ActionChip(label: Text(e.key), onPressed: () => _apply(e.value)),
@@ -125,6 +127,16 @@ class TextPanel extends StatelessWidget {
               onPressed: onCopy,
               icon: const Icon(Icons.copy),
               tooltip: 'تكرار'),
+        ]),
+        Wrap(spacing: 4, children: [
+          FilledButton.tonalIcon(
+              onPressed: () => onKey(true),
+              icon: const Icon(Icons.diamond_outlined),
+              label: Text('مفتاح حركة (${item.keys.length})')),
+          if (item.keys.isNotEmpty)
+            TextButton(
+                onPressed: () => onKey(false),
+                child: const Text('حذف المفاتيح')),
         ]),
         const Text('حركة الدخول', style: TextStyle(fontSize: 11)),
         Wrap(spacing: 4, children: [
@@ -151,6 +163,7 @@ class TextPanel extends StatelessWidget {
             ),
           ),
         _slider('الحجم', 's', item.size, 0.03, item.image == null ? 0.4 : 1),
+        if (item.shape != null) _row('اللون', 'c', none: false),
         _slider('الشفافية', 'o', item.opacity, 0.1, 1),
         _slider('الدوران', 'r', item.angle, -3.14, 3.14),
         Wrap(spacing: 4, children: [

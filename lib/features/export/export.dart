@@ -135,7 +135,10 @@ Future<void> exportVideo(
       if (outTime(t.end) <= outTime(t.start)) continue;
       Future<void> add(double p, Duration from, Duration to) async {
         final recorder = ui.PictureRecorder();
-        t.paint(Canvas(recorder), Size(w.toDouble(), h.toDouble()), p);
+        final time = t.start + (from - outTime(t.start)).inMilliseconds;
+        t
+            .at(time)
+            .paint(Canvas(recorder), Size(w.toDouble(), h.toDouble()), p);
         final image = await recorder.endRecording().toImage(w, h);
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
         image.dispose();
@@ -153,6 +156,15 @@ Future<void> exportVideo(
         const step = Duration(milliseconds: 50);
         for (var k = 0; k < 10 && from + step < to; k++) {
           await add(k / 10, from, from + step);
+          from += step;
+        }
+      }
+      // Keyframed layers are baked in small steps (at most 80 pictures).
+      if (t.keys.length > 1) {
+        final total = (to - from).inMilliseconds;
+        final step = Duration(milliseconds: max(100, total ~/ 80));
+        while (from + step < to) {
+          await add(1, from, from + step);
           from += step;
         }
       }

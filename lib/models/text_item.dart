@@ -31,6 +31,116 @@ class TextItem {
     images[path] = (await codec.getNextFrame()).image;
   }
 
+  String? get shape => data['p'];
+  List<Map<String, dynamic>> get keys =>
+      [for (final k in data['k'] as List? ?? []) k as Map<String, dynamic>];
+
+  /// The item with keyframed values applied at a timeline [time].
+  TextItem at(int time) {
+    final list = keys;
+    if (list.isEmpty) return this;
+    final now = time - start;
+    var a = list.first, b = list.last;
+    for (final k in list) {
+      if (k['t'] <= now) a = k;
+    }
+    for (final k in list.reversed) {
+      if (k['t'] >= now) b = k;
+    }
+    final span = (b['t'] as int) - (a['t'] as int);
+    final p = span <= 0
+        ? 0.0
+        : Curves.easeInOut.transform(((now - a['t']) / span).clamp(0.0, 1.0));
+    return set({
+      for (final n in const ['x', 'y', 's', 'r', 'o'])
+        n: (a[n] as num) + ((b[n] as num) - (a[n] as num)) * p,
+    });
+  }
+
+  /// Records the current values as a keyframe at [time].
+  TextItem keyed(int time) {
+    final now = (time - start).clamp(0, end - start);
+    final list = keys..removeWhere((k) => ((k['t'] as int) - now).abs() < 150);
+    list.add({
+      't': now,
+      for (final n in const ['x', 'y', 's', 'r', 'o']) n: data[n],
+    });
+    list.sort((a, b) => (a['t'] as int).compareTo(b['t'] as int));
+    return set({'k': list});
+  }
+
+  void _shape(Canvas canvas, Size frame, Paint fade) {
+    final line = Paint()
+      ..color = Color(color).withAlpha((fade.color.a * 255).round())
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = frame.shortestSide * 0.012;
+    final full = Paint()..color = line.color;
+    final r = size * frame.height / 2;
+    final border = (Offset.zero & frame).deflate(frame.shortestSide * 0.04);
+    switch (shape) {
+      case 'frame':
+        canvas.drawRect(border, line);
+      case 'double':
+        canvas.drawRect(border, line);
+        canvas.drawRect(border.deflate(frame.shortestSide * 0.025), line);
+      case 'corners':
+        final l = frame.shortestSide * 0.15;
+        for (final (p, dx, dy) in [
+          (border.topLeft, l, l),
+          (border.topRight, -l, l),
+          (border.bottomLeft, l, -l),
+          (border.bottomRight, -l, -l)
+        ]) {
+          canvas.drawLine(p, p.translate(dx, 0), line);
+          canvas.drawLine(p, p.translate(0, dy), line);
+        }
+      case 'bars':
+        final h = frame.height * 0.11;
+        canvas.drawRect(Rect.fromLTWH(0, 0, frame.width, h), full);
+        canvas.drawRect(
+            Rect.fromLTWH(0, frame.height - h, frame.width, h), full);
+      default:
+        canvas.translate(x * frame.width, y * frame.height);
+        canvas.rotate(angle);
+        final path = Path();
+        if (shape == 'circle') {
+          canvas.drawCircle(Offset.zero, r, full);
+        } else if (shape == 'ring') {
+          canvas.drawCircle(Offset.zero, r, line);
+        } else if (shape == 'box') {
+          canvas.drawRect(
+              Rect.fromCircle(center: Offset.zero, radius: r), full);
+        } else if (shape == 'line') {
+          canvas.drawRect(
+              Rect.fromCenter(
+                  center: Offset.zero, width: r * 6, height: r / 2),
+              full);
+        } else if (shape == 'heart') {
+          path
+            ..moveTo(0, r)
+            ..cubicTo(-r * 2, -r * 0.3, -r * 0.6, -r * 1.4, 0, -r * 0.4)
+            ..cubicTo(r * 0.6, -r * 1.4, r * 2, -r * 0.3, 0, r);
+          canvas.drawPath(path, full);
+        } else if (shape == 'arrow') {
+          path.addPolygon([
+            Offset(-r, -r / 3), Offset(0, -r / 3), Offset(0, -r), //
+            Offset(r * 1.2, 0), Offset(0, r), Offset(0, r / 3),
+            Offset(-r, r / 3)
+          ], true);
+          canvas.drawPath(path, full);
+        } else {
+          final points = shape == 'sparkle' ? 8 : 10;
+          final inner = shape == 'sparkle' ? r * 0.2 : r * 0.45;
+          path.addPolygon([
+            for (var i = 0; i < points; i++)
+              Offset.fromDirection(
+                  i * 6.28318 / points - 1.5708, i.isEven ? r : inner)
+          ], true);
+          canvas.drawPath(path, full);
+        }
+    }
+  }
+
   TextItem set(Map<String, dynamic> change) => TextItem({...data, ...change});
 
   static TextItem create(String text, int start, int end, double size) =>
@@ -51,6 +161,13 @@ class TextItem {
       if (motion == 'side') dx = (1 - eased) * 0.6;
       if (motion == 'zoom') scale = 0.2 + 0.8 * eased;
       if (motion == 'bounce') scale = 0.3 + 0.7 * Curves.elasticOut.transform(p);
+    }
+    if (shape != null) {
+      canvas.save();
+      _shape(canvas, frame,
+          Paint()..color = Color.fromRGBO(0, 0, 0, alpha.clamp(0.0, 1.0)));
+      canvas.restore();
+      return;
     }
     canvas.save();
     canvas.translate((x + dx) * frame.width, (y + dy) * frame.height);
@@ -121,7 +238,7 @@ class TextsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (var i = 0; i < items.length; i++) {
-      final t = items[i];
+      final t = items[i].at(time);
       if (i == selected || (time >= t.start && time < t.end)) {
         t.paint(canvas, size,
             playing ? ((time - t.start) / 500).clamp(0.0, 1.0) : 1);
